@@ -3,6 +3,7 @@ import { ArrowRight, BookOpen, PlayCircle, PenLine, Upload, MessagesSquare, Mail
 import { Logo } from "@/components/brand";
 import { ButtonLink } from "@/components/ui";
 import { HeroPreview, CertificatePreview } from "@/components/landing/hero-preview";
+import { NextCohortLine } from "@/components/landing/next-cohort";
 import { JOURNEY } from "@/lib/mock";
 
 const STEPS = [
@@ -58,7 +59,7 @@ export default function Landing() {
                 <ButtonLink href="/signup" size="lg">Join the bloc <ArrowRight className="size-4" /></ButtonLink>
                 <ButtonLink href="/login" size="lg" variant="outline">Log in</ButtonLink>
               </div>
-              <p className="mt-6 text-sm text-ink-2">Cohort 1 starts Monday, 7 December 2026. Open to students from every faculty.</p>
+              <NextCohortLine />
             </div>
             <div className="md:col-span-6">
               <HeroPreview />

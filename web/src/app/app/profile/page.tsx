@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ChevronRight, LogOut } from "lucide-react";
 import { Avatar, Button, Field, Input, PageHeader, Progress, SectionTitle, Select, Sheet, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb, useMe } from "@/lib/store";
+import { actions, useCohort, useDb, useMe } from "@/lib/store";
 import { level, overallProgress, userXp, weekCompletion } from "@/lib/stats";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { JOURNEY } from "@/lib/mock";
@@ -17,6 +17,7 @@ const LEVELS = ["100L", "200L", "300L", "400L", "500L", "Postgraduate"];
 export default function ProfilePage() {
   const db = useDb();
   const me = useMe()!;
+  const cohort = useCohort();
   const router = useRouter();
   const xp = userXp(db, me.id);
   const lv = level(xp);
@@ -52,7 +53,7 @@ export default function ProfilePage() {
         </button>
         <div className="min-w-0">
           <div className="font-display text-title-lg font-medium">{me.name}</div>
-          <div className="text-sm text-ink-2">{me.department} · {me.level}</div>
+          <div className="text-sm text-ink-2">{me.department} · {me.level}{cohort ? ` · ${cohort.name}` : ""}</div>
           <button onClick={() => setPicker(true)} className="mt-1 text-sm font-medium text-primary">Change avatar</button>
         </div>
       </section>

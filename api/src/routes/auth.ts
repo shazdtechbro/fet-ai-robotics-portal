@@ -17,6 +17,8 @@ const signupSchema = z.object({
   department: z.string().trim().min(2).max(80),
   level: z.string().trim().min(2).max(20),
   avatar: z.string().regex(AVATAR).default("initials"),
+  cohortId: z.uuid().optional(),
+  cohortCode: z.string().trim().max(40).optional(),
 });
 
 const profileSchema = z.object({
@@ -37,10 +39,22 @@ auth.post("/auth/signup", async (c) => {
     if (exists.rowCount) throw bad("An account with that email already exists. Try logging in.", 409);
     const invited = (await cx.query("delete from admin_invites where email = $1 returning email", [b.email])).rowCount;
     const role = invited || isBootstrapAdmin(b.email) ? "admin" : "student";
+    // Students join a cohort that's open for enrolment, or any running/upcoming cohort via its join-link code.
+    let cohortId: string | null = null;
+    if (role === "student") {
+      const viaCode = b.cohortCode
+        ? (await cx.query<{ id: string }>("select id from cohorts where lower(code) = lower($1) and not archived and (start_date is null or start_date + weeks * 7 > current_date)", [b.cohortCode])).rows[0]
+        : undefined;
+      const viaId = !viaCode && b.cohortId
+        ? (await cx.query<{ id: string }>("select id from cohorts where id = $1 and enrolment_open and not archived and (start_date is null or start_date + weeks * 7 > current_date)", [b.cohortId])).rows[0]
+        : undefined;
+      cohortId = viaCode?.id ?? viaId?.id ?? null;
+      if (!cohortId) throw bad("Choose a cohort that's open for enrolment, or use the join link from the bloc team.");
+    }
     const r = await cx.query<UserRow>(
-      `insert into users (email, name, password_hash, whatsapp, department, level, avatar, role)
-       values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
-      [b.email, b.name, await hashPassword(b.password), b.whatsapp, b.department, b.level, b.avatar, role],
+      `insert into users (email, name, password_hash, whatsapp, department, level, avatar, role, cohort_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
+      [b.email, b.name, await hashPassword(b.password), b.whatsapp, b.department, b.level, b.avatar, role, cohortId],
     );
     return r.rows[0];
   });

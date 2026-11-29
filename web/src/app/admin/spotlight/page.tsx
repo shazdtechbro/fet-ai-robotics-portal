@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Avatar, Button, Field, Input, PageHeader, SectionTitle, Select, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb } from "@/lib/store";
+import { actions, useCohort, useDb } from "@/lib/store";
 import { leaderboard } from "@/lib/stats";
 import { JOURNEY } from "@/lib/mock";
 
@@ -12,6 +12,7 @@ const TITLES = ["AI Lead of the Week", "Tech Nerd of the Week"];
 
 export default function SpotlightPage() {
   const db = useDb();
+  const cohort = useCohort();
   const students = db.users.filter((u) => u.role === "student").sort((a, b) => a.name.localeCompare(b.name));
   const [week, setWeek] = useState(String(Math.max(1, ...db.weeks.filter((w) => w.published).map((w) => w.week))));
   const [title, setTitle] = useState(TITLES[0]);
@@ -32,7 +33,7 @@ export default function SpotlightPage() {
 
   return (
     <div>
-      <PageHeader title="Spotlight" sub="Celebrate members each week. The latest spotlight shows on every student's home page." />
+      <PageHeader eyebrow={cohort?.name} title="Spotlight" sub="Celebrate members each week. The latest spotlight shows on the home page of everyone in this cohort." />
       <div className="grid gap-12 lg:grid-cols-2">
         <section className="space-y-4">
           <div className="grid grid-cols-2 gap-4">

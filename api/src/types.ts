@@ -1,5 +1,17 @@
 export type Role = "student" | "admin";
 
+/** One run of the 8-week programme. Status is derived from dates (see cohortStatus). */
+export interface Cohort {
+  id: string;
+  name: string;            // "Cohort 2"
+  startDate: string | null; // YYYY-MM-DD (Monday of week 1), set by an admin; null = not scheduled yet
+  weeks: number;           // 8
+  enrolmentOpen: boolean;
+  code: string;            // join link code: /signup?cohort=CODE
+  archived: boolean;
+  createdAt: string;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -11,6 +23,7 @@ export interface User {
   role: Role;
   bio?: string;
   joinedAt: string; // ISO
+  cohortId?: string | null; // students belong to one cohort at a time; admins have none
 }
 
 export interface Question {
@@ -50,6 +63,7 @@ export interface Resource {
 }
 
 export interface WeekContent {
+  cohortId: string;
   week: number; // 1..8
   title: string;
   theme: string;
@@ -75,6 +89,7 @@ export interface TriviaSettings {
 }
 
 export interface Trivia extends TriviaSettings {
+  cohortId: string;
   week: number;
   title: string;
   opensAt: string; // ISO
@@ -110,6 +125,7 @@ export interface WeekProgress {
 
 export interface Submission {
   id: string;
+  cohortId: string;
   userId: string;
   week: number;
   type: AssignmentType;
@@ -122,6 +138,7 @@ export interface Submission {
 }
 
 export interface TriviaAttempt {
+  cohortId: string;
   userId: string;
   answers?: (number | null)[];
   week: number;
@@ -146,9 +163,11 @@ export interface Opportunity {
   tags: string[];
   postedAt: string;
   featured?: boolean;
+  cohortIds?: string[]; // audience; empty or missing = every cohort
 }
 
 export interface Spotlight {
+  cohortId: string;
   week: number;
   userId: string;
   title: string; // "AI Lead of the Week"
@@ -157,13 +176,17 @@ export interface Spotlight {
 
 export interface EmailLog {
   id: string;
+  cohortId?: string | null;
   subject: string;
   body: string;
   recipients: string[]; // user ids
   sentAt: string;
+  sent?: number;
+  failed?: { email: string; error: string }[];
 }
 
 export interface Db {
+  cohorts: Cohort[];
   users: User[];
   adminInvites: string[]; // emails that become admins when they sign up
   certificate: CertificateSettings;
@@ -177,4 +200,5 @@ export interface Db {
   emails: EmailLog[];
   savedOpportunities: Record<string, string[]>; // userId -> opportunity ids
   attemptCounts?: Record<string, number>; // "userId:week" -> attempts used
+  xp?: Record<string, number>; // server-computed XP (live mode)
 }

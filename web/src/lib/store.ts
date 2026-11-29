@@ -8,27 +8,33 @@
 */
 
 import { useSyncExternalStore } from "react";
-import type { CertificateSettings, Db, Opportunity, Role, Spotlight, Submission, Trivia, TriviaAttempt, User, WeekContent } from "./types";
+import type { CertificateSettings, Cohort, Db, Opportunity, Role, Spotlight, Submission, Trivia, TriviaAttempt, User, WeekContent } from "./types";
+import { cohortStatus, defaultCohort, makeCode, openCohorts, scopeDb, weekDate } from "./cohorts";
+
+/** What sign-up and the landing page may know about a cohort. */
+export type PublicCohort = { id: string; name: string; startDate: string | null; invited?: boolean };
 import { seedDb } from "./mock";
 import { toYoutubeId, type TriviaInput, type WeekContentInput } from "./schemas";
 import { ApiError, LIVE, api, token } from "./api";
 import { localSession, type AnswerResult, type ServedQuestion, type TriviaSession } from "./trivia";
 import { toast } from "@/components/ui/toast";
 
-const KEY = "fet-db-v5";
+const KEY = "fet-db-v6";
+const ADMIN_COHORT_KEY = "fet-admin-cohort";
 const SESSION_KEY = "fet-session-v4";
 
 interface State {
   db: Db;
   sessionId: string | null;
   ready: boolean; // client store loaded (and, in live mode, the first API fetch finished)
+  adminCohortId: string | null; // which cohort the admin console is looking at
 }
 
 function emptyDb(): Db {
-  return { users: [], adminInvites: [], certificate: seedDb().certificate, weeks: [], trivia: [], progress: {}, submissions: [], attempts: [], opportunities: [], spotlights: [], emails: [], savedOpportunities: {}, attemptCounts: {} };
+  return { cohorts: [], users: [], adminInvites: [], certificate: seedDb().certificate, weeks: [], trivia: [], progress: {}, submissions: [], attempts: [], opportunities: [], spotlights: [], emails: [], savedOpportunities: {}, attemptCounts: {} };
 }
 
-const SERVER_STATE: State = { db: LIVE ? emptyDb() : seedDb(), sessionId: null, ready: false };
+const SERVER_STATE: State = { db: LIVE ? emptyDb() : seedDb(), sessionId: null, ready: false, adminCohortId: null };
 let state: State = SERVER_STATE;
 let loaded = false;
 const listeners = new Set<() => void>();
@@ -38,7 +44,7 @@ function load() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   if (LIVE) {
-    state = { db: emptyDb(), sessionId: null, ready: false };
+    state = { db: emptyDb(), sessionId: null, ready: false, adminCohortId: localStorage.getItem(ADMIN_COHORT_KEY) };
     if (!token.get()) { state = { ...state, ready: true }; return; }
     refresh().finally(() => { state = { ...state, ready: true }; emit(); });
     return;
@@ -46,9 +52,9 @@ function load() {
   try {
     const raw = localStorage.getItem(KEY);
     const db = raw ? ({ ...seedDb(), ...(JSON.parse(raw) as Partial<Db>) } as Db) : seedDb();
-    state = { db, sessionId: localStorage.getItem(SESSION_KEY), ready: true };
+    state = { db, sessionId: localStorage.getItem(SESSION_KEY), ready: true, adminCohortId: localStorage.getItem(ADMIN_COHORT_KEY) };
   } catch {
-    state = { db: seedDb(), sessionId: null, ready: true };
+    state = { db: seedDb(), sessionId: null, ready: true, adminCohortId: null };
   }
   window.addEventListener("storage", (e) => {
     if (e.key === KEY || e.key === SESSION_KEY) { loaded = false; load(); emit(); }
@@ -84,9 +90,31 @@ export function useStore<T>(selector: (s: State) => T): T {
 
 /** True once data is ready (avoids flashing "logged out" UI). */
 export const useHydrated = () => useStore((s) => s.ready);
-export const useDb = () => useStore((s) => s.db);
 export const useMe = (): User | null => useStore((s) => s.db.users.find((u) => u.id === s.sessionId) ?? null);
 export const isLive = LIVE;
+
+/** The cohort in context: a student's own cohort, or the one picked in the admin switcher. */
+function contextCohortId(s: State): string | null {
+  const me = s.db.users.find((u) => u.id === s.sessionId);
+  if (me && me.role !== "admin") return me.cohortId ?? null;
+  if (s.adminCohortId && s.db.cohorts.some((c) => c.id === s.adminCohortId)) return s.adminCohortId;
+  return defaultCohort(s.db)?.id ?? null;
+}
+
+// Memoised so useSyncExternalStore gets a stable snapshot.
+let scopedCache: { db: Db; id: string | null; out: Db } | null = null;
+function scoped(s: State) {
+  const id = contextCohortId(s);
+  if (!scopedCache || scopedCache.db !== s.db || scopedCache.id !== id) scopedCache = { db: s.db, id, out: scopeDb(s.db, id) };
+  return scopedCache.out;
+}
+
+/** Data for the cohort in context (what almost every screen should use). */
+export const useDb = () => useStore(scoped);
+/** Everything across cohorts (Cohorts, Admins, Opportunities, Certificate pages). */
+export const useRawDb = () => useStore((s) => s.db);
+export const useCohort = (): Cohort | null => useStore((s) => { const id = contextCohortId(s); return s.db.cohorts.find((c) => c.id === id) ?? null; });
+const ctxCohort = () => { load(); return contextCohortId(state); };
 
 const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const now = () => new Date().toISOString();
@@ -140,7 +168,16 @@ export const actions = {
   loginAs(id: string) {
     set((s) => ({ ...s, sessionId: id }));
   },
-  async signup(data: Omit<User, "id" | "role" | "joinedAt"> & { password: string }): Promise<User> {
+  /** Cohorts open for enrolment (plus the one a join-link code points to, even if enrolment is closed). */
+  async openCohorts(code?: string): Promise<PublicCohort[]> {
+    if (LIVE) return (await api<{ cohorts: PublicCohort[] }>("GET", `/public/cohorts${code ? `?code=${encodeURIComponent(code)}` : ""}`)).cohorts;
+    load();
+    const list: PublicCohort[] = openCohorts(state.db).map((c) => ({ id: c.id, name: c.name, startDate: c.startDate }));
+    const viaCode = code ? state.db.cohorts.find((c) => c.code.toLowerCase() === code.toLowerCase() && !c.archived && cohortStatus(c) !== "completed") : undefined;
+    if (viaCode) return [{ id: viaCode.id, name: viaCode.name, startDate: viaCode.startDate, invited: true }, ...list.filter((c) => c.id !== viaCode.id)];
+    return list;
+  },
+  async signup(data: Omit<User, "id" | "role" | "joinedAt"> & { password: string; cohortCode?: string }): Promise<User> {
     if (LIVE) {
       const r = await api<{ token: string; user: User }>("POST", "/auth/signup", data);
       token.set(r.token);
@@ -150,8 +187,8 @@ export const actions = {
     load();
     const email = data.email.toLowerCase();
     const invited = state.db.adminInvites.includes(email);
-    const { password: _pw, ...rest } = data;
-    void _pw;
+    const { password: _pw, cohortCode: _code, ...rest } = data;
+    void _pw; void _code;
     const user: User = { ...rest, id: uid("u"), role: invited ? "admin" : "student", joinedAt: now() };
     set((s) => ({ ...s, db: { ...s.db, users: [...s.db.users, user], adminInvites: s.db.adminInvites.filter((e) => e !== email) }, sessionId: user.id }));
     return user;
@@ -176,7 +213,7 @@ export const actions = {
     updateDb((db) => ({ ...db, users: db.users.map((u) => (u.id === id ? { ...u, ...patch } : u)) }));
   },
   resetDemo() {
-    set(() => ({ db: seedDb(), sessionId: null, ready: true }));
+    set(() => ({ db: seedDb(), sessionId: null, ready: true, adminCohortId: null }));
   },
 
   /* ---------- learning ---------- */
@@ -203,7 +240,7 @@ export const actions = {
     if (LIVE) { await liveWrite(api("PUT", `/weeks/${week}/submission`, { text, link })); return; }
     updateDb((db) => {
       const existing = db.submissions.find((s) => s.userId === userId && s.week === week);
-      const sub: Submission = { id: existing?.id ?? uid("s"), userId, week, type, text, link, submittedAt: now(), status: "pending" };
+      const sub: Submission = { id: existing?.id ?? uid("s"), cohortId: ctxCohort() ?? "", userId, week, type, text, link, submittedAt: now(), status: "pending" };
       return { ...db, submissions: [...db.submissions.filter((s) => s.id !== sub.id), sub] };
     });
   },
@@ -218,7 +255,7 @@ export const actions = {
   /* ---------- trivia ---------- */
   async startTrivia(userId: string, t: Trivia, attemptsLeft: number): Promise<TriviaSession> {
     if (!LIVE) {
-      return localSession(t, attemptsLeft - 1, (r) => actions._saveDemoAttempt({ userId, week: t.week, ...r, at: now() }));
+      return localSession(t, attemptsLeft - 1, (r) => actions._saveDemoAttempt({ cohortId: t.cohortId, userId, week: t.week, ...r, at: now() }));
     }
     const s = await call(api<{ attemptId: string; attemptsLeft: number; question: ServedQuestion }>("POST", `/trivia/${t.week}/start`));
     return {
@@ -243,32 +280,40 @@ export const actions = {
 
   /* ---------- admin ---------- */
   async upsertWeek(input: WeekContentInput) {
-    if (LIVE) { await liveWrite(api("PUT", `/admin/weeks/${input.week}`, input)); return; }
+    const cohortId = ctxCohort();
+    if (!cohortId) { toast("Create a cohort first", "error"); throw new Error("no cohort"); }
+    if (LIVE) { await liveWrite(api("PUT", `/admin/cohorts/${cohortId}/weeks/${input.week}`, input)); return; }
     const week: WeekContent = {
       ...input,
+      cohortId,
       objectives: input.objectives ?? [], readings: input.readings ?? [], resources: input.resources ?? [],
       videos: (input.videos ?? []).map((v) => ({ title: v.title, youtubeId: toYoutubeId(v.youtube)!, duration: v.duration, description: v.description })),
       assessment: (input.assessment ?? []).map((x, i) => ({ ...x, id: `w${input.week}a${i + 1}` })),
       published: input.published ?? true, updatedAt: now(),
     };
-    updateDb((db) => ({ ...db, weeks: [...db.weeks.filter((w) => w.week !== week.week), week].sort((a, b) => a.week - b.week) }));
+    updateDb((db) => ({ ...db, weeks: [...db.weeks.filter((w) => !(w.cohortId === cohortId && w.week === week.week)), week].sort((a, b) => a.week - b.week) }));
   },
   async setWeekPublished(week: number, published: boolean) {
-    if (LIVE) { await liveWrite(api("PATCH", `/admin/weeks/${week}`, { published })); return; }
-    updateDb((db) => ({ ...db, weeks: db.weeks.map((w) => (w.week === week ? { ...w, published, updatedAt: now() } : w)) }));
+    const c = ctxCohort();
+    if (LIVE) { await liveWrite(api("PATCH", `/admin/cohorts/${c}/weeks/${week}`, { published })); return; }
+    updateDb((db) => ({ ...db, weeks: db.weeks.map((w) => (w.cohortId === c && w.week === week ? { ...w, published, updatedAt: now() } : w)) }));
   },
   async deleteWeek(week: number) {
-    if (LIVE) { await liveWrite(api("DELETE", `/admin/weeks/${week}`)); return; }
-    updateDb((db) => ({ ...db, weeks: db.weeks.filter((w) => w.week !== week) }));
+    const c = ctxCohort();
+    if (LIVE) { await liveWrite(api("DELETE", `/admin/cohorts/${c}/weeks/${week}`)); return; }
+    updateDb((db) => ({ ...db, weeks: db.weeks.filter((w) => !(w.cohortId === c && w.week === week)) }));
   },
   async upsertTrivia(input: TriviaInput) {
-    if (LIVE) { await liveWrite(api("PUT", `/admin/trivia/${input.week}`, input)); return; }
-    const t: Trivia = { ...input, questions: input.questions.map((x, i) => ({ ...x, id: `t${input.week}_${i + 1}` })), updatedAt: now() };
-    updateDb((db) => ({ ...db, trivia: [...db.trivia.filter((x) => x.week !== t.week), t].sort((a, b) => a.week - b.week) }));
+    const c = ctxCohort();
+    if (!c) { toast("Create a cohort first", "error"); throw new Error("no cohort"); }
+    if (LIVE) { await liveWrite(api("PUT", `/admin/cohorts/${c}/trivia/${input.week}`, input)); return; }
+    const t: Trivia = { ...input, cohortId: c, questions: input.questions.map((x, i) => ({ ...x, id: `t${input.week}_${i + 1}` })), updatedAt: now() };
+    updateDb((db) => ({ ...db, trivia: [...db.trivia.filter((x) => !(x.cohortId === c && x.week === t.week)), t].sort((a, b) => a.week - b.week) }));
   },
   async deleteTrivia(week: number) {
-    if (LIVE) { await liveWrite(api("DELETE", `/admin/trivia/${week}`)); return; }
-    updateDb((db) => ({ ...db, trivia: db.trivia.filter((t) => t.week !== week), attempts: db.attempts.filter((a) => a.week !== week) }));
+    const c = ctxCohort();
+    if (LIVE) { await liveWrite(api("DELETE", `/admin/cohorts/${c}/trivia/${week}`)); return; }
+    updateDb((db) => ({ ...db, trivia: db.trivia.filter((t) => !(t.cohortId === c && t.week === week)), attempts: db.attempts.filter((a) => !(a.cohortId === c && a.week === week)) }));
   },
   async reviewSubmission(id: string, score: number, feedback: string) {
     if (LIVE) { await liveWrite(api("PATCH", `/admin/submissions/${id}`, { score, feedback })); return; }
@@ -276,7 +321,7 @@ export const actions = {
   },
   async upsertOpportunity(o: Omit<Opportunity, "id" | "postedAt"> & { id?: string }) {
     if (LIVE) {
-      const body = { title: o.title, org: o.org, type: o.type, location: o.location, deadline: o.deadline ?? null, link: o.link, description: o.description, tags: o.tags, featured: !!o.featured };
+      const body = { title: o.title, org: o.org, type: o.type, location: o.location, deadline: o.deadline ?? null, link: o.link, description: o.description, tags: o.tags, featured: !!o.featured, cohortIds: o.cohortIds ?? [] };
       await liveWrite(o.id ? api("PUT", `/admin/opportunities/${o.id}`, body) : api("POST", "/admin/opportunities", body));
       return;
     }
@@ -290,19 +335,56 @@ export const actions = {
     if (LIVE) { await liveWrite(api("DELETE", `/admin/opportunities/${id}`)); return; }
     updateDb((db) => ({ ...db, opportunities: db.opportunities.filter((x) => x.id !== id) }));
   },
-  async setSpotlight(sp: Spotlight) {
-    if (LIVE) { await liveWrite(api("PUT", "/admin/spotlights", sp)); return; }
-    updateDb((db) => ({ ...db, spotlights: [...db.spotlights.filter((x) => !(x.week === sp.week && x.title === sp.title)), sp] }));
+  async setSpotlight(sp: Omit<Spotlight, "cohortId">) {
+    const c = ctxCohort() ?? "";
+    if (LIVE) { await liveWrite(api("PUT", `/admin/cohorts/${c}/spotlights`, sp)); return; }
+    updateDb((db) => ({ ...db, spotlights: [...db.spotlights.filter((x) => !(x.cohortId === c && x.week === sp.week && x.title === sp.title)), { ...sp, cohortId: c }] }));
   },
   async removeSpotlight(week: number, title: string) {
-    if (LIVE) { await liveWrite(api("DELETE", `/admin/spotlights?week=${week}&title=${encodeURIComponent(title)}`)); return; }
-    updateDb((db) => ({ ...db, spotlights: db.spotlights.filter((x) => !(x.week === week && x.title === title)) }));
+    const c = ctxCohort();
+    if (LIVE) { await liveWrite(api("DELETE", `/admin/cohorts/${c}/spotlights?week=${week}&title=${encodeURIComponent(title)}`)); return; }
+    updateDb((db) => ({ ...db, spotlights: db.spotlights.filter((x) => !(x.cohortId === c && x.week === week && x.title === title)) }));
   },
   /** Sends personalised emails (live: through the connected Gmail). Returns how many went out. */
   async sendEmail(subject: string, body: string, recipients: string[]): Promise<{ sent: number; failed: { email: string; error: string }[] }> {
-    if (LIVE) return liveWrite(api("POST", "/admin/emails", { subject, body, recipients }));
-    updateDb((db) => ({ ...db, emails: [{ id: uid("e"), subject, body, recipients, sentAt: now() }, ...db.emails] }));
+    const c = ctxCohort();
+    if (LIVE) return liveWrite(api("POST", "/admin/emails", { subject, body, recipients, cohortId: c }));
+    updateDb((db) => ({ ...db, emails: [{ id: uid("e"), cohortId: c, subject, body, recipients, sentAt: now() }, ...db.emails] }));
     return { sent: recipients.length, failed: [] };
+  },
+  /* ---------- cohorts ---------- */
+  setAdminCohort(id: string) {
+    try { localStorage.setItem(ADMIN_COHORT_KEY, id); } catch { /* ignore */ }
+    set((s) => ({ ...s, adminCohortId: id }));
+  },
+  /** Creates a cohort; optionally copies weeks (as drafts) and trivia (dates shifted) from another cohort. */
+  async createCohort(input: { name: string; startDate: string | null; enrolmentOpen: boolean; copyFrom?: string | null }): Promise<Cohort> {
+    if (LIVE) {
+      const r = await liveWrite(api<{ cohort: Cohort }>("POST", "/admin/cohorts", input));
+      actions.setAdminCohort(r.cohort.id);
+      return r.cohort;
+    }
+    load();
+    const cohort: Cohort = { id: uid("c"), name: input.name.trim(), startDate: input.startDate, weeks: 8, enrolmentOpen: input.enrolmentOpen, code: makeCode(input.name), archived: false, createdAt: now() };
+    const src = input.copyFrom ? state.db.cohorts.find((c) => c.id === input.copyFrom) : null;
+    updateDb((db) => {
+      const a = weekDate(cohort, 1), b = src ? weekDate(src, 1) : null;
+      const shift = a && b ? new Date(a).getTime() - new Date(b).getTime() : 0; // both dated: move trivia windows by the gap
+      const weeks = src ? db.weeks.filter((w) => w.cohortId === src.id).map((w) => ({ ...w, cohortId: cohort.id, published: false, updatedAt: now() })) : [];
+      const trivia = src ? db.trivia.filter((t) => t.cohortId === src.id).map((t) => ({ ...t, cohortId: cohort.id, opensAt: new Date(new Date(t.opensAt).getTime() + shift).toISOString(), closesAt: new Date(new Date(t.closesAt).getTime() + shift).toISOString(), updatedAt: now() })) : [];
+      return { ...db, cohorts: [...db.cohorts, cohort], weeks: [...db.weeks, ...weeks], trivia: [...db.trivia, ...trivia] };
+    });
+    actions.setAdminCohort(cohort.id);
+    return cohort;
+  },
+  async updateCohort(id: string, patch: Partial<Pick<Cohort, "name" | "startDate" | "enrolmentOpen" | "archived">>) {
+    if (LIVE) { await liveWrite(api("PATCH", `/admin/cohorts/${id}`, patch)); return; }
+    updateDb((db) => ({ ...db, cohorts: db.cohorts.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+  },
+  /** Moves a student to another cohort. Their record in the old cohort is kept; progress starts fresh. */
+  async moveStudent(userId: string, cohortId: string) {
+    if (LIVE) { await liveWrite(api("PATCH", `/admin/students/${userId}/cohort`, { cohortId })); return; }
+    updateDb((db) => ({ ...db, users: db.users.map((u) => (u.id === userId ? { ...u, cohortId } : u)), progress: { ...db.progress, [userId]: {} } }));
   },
   setRoleLocal(userId: string, role: Role) {
     updateDb((db) => ({ ...db, users: db.users.map((u) => (u.id === userId ? { ...u, role } : u)) }));

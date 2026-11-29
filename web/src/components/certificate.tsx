@@ -32,8 +32,9 @@ function Seal({ year }: { year: string }) {
   );
 }
 
-export function Certificate({ s, name, date, certId }: { s: CertificateSettings; name: string; date: string; certId: string }) {
-  const body = fillTemplate(s.body, { name, programme: s.programme, cohort: s.cohort });
+export function Certificate({ s, name, date, certId, cohortName }: { s: CertificateSettings; name: string; date: string; certId: string; cohortName?: string }) {
+  const cohortLine = [cohortName, s.cohort].filter(Boolean).join(" · ");
+  const body = fillTemplate(s.body, { name, programme: s.programme, cohort: cohortName ?? s.cohort });
   const year = new Date(date).getFullYear().toString();
   return (
     <div className="@container w-full">
@@ -63,7 +64,7 @@ export function Certificate({ s, name, date, certId }: { s: CertificateSettings;
           <div className="font-display font-normal leading-none" style={{ marginTop: c(1.4), fontSize: c(5), letterSpacing: "-0.01em" }}>{name}</div>
           <div className="bg-primary/30" style={{ marginTop: c(1.8), height: "1px", width: c(30) }} />
           <p className="text-ink-2" style={{ marginTop: c(1.8), fontSize: c(1.3), lineHeight: 1.6, maxWidth: c(62) }}>{body}</p>
-          <div className="text-ink-2" style={{ marginTop: c(1), fontSize: c(1.05) }}>{s.cohort}</div>
+          <div className="text-ink-2" style={{ marginTop: c(1), fontSize: c(1.05) }}>{cohortLine}</div>
 
           {/* Signatures, seal, date */}
           <div className="mt-auto grid w-full items-end" style={{ gridTemplateColumns: "1fr auto 1fr", columnGap: c(3) }}>

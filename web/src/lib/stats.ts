@@ -72,14 +72,10 @@ export function leaderboard(db: Db, mode: "overall" | { week: number }): BoardRo
   return rows;
 }
 
-export function currentWeekNumber(date = new Date()) {
-  const start = new Date(PROGRAM.start + "T00:00:00+01:00");
-  const diff = Math.floor((date.getTime() - start.getTime()) / (7 * 24 * 3600 * 1000));
-  return Math.min(PROGRAM.weeks, Math.max(1, diff + 1));
-}
 
 export function riskLevel(db: Db, userId: string): "on-track" | "slipping" | "at-risk" {
-  const { pct } = overallProgress(db, userId);
+  const { pct, publishedWeeks } = overallProgress(db, userId);
+  if (publishedWeeks === 0) return "on-track"; // nothing released yet, so nobody can be behind
   if (pct >= 60) return "on-track";
   if (pct >= 25) return "slipping";
   return "at-risk";

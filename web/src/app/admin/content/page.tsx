@@ -6,7 +6,8 @@ import { Download, Trash2 } from "lucide-react";
 import { Button, Chip, PageHeader, SectionTitle, Sheet } from "@/components/ui";
 import { JsonUploader, downloadJson } from "@/components/json-uploader";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb } from "@/lib/store";
+import { actions, useCohort, useDb } from "@/lib/store";
+import { weekDate } from "@/lib/cohorts";
 import { JOURNEY } from "@/lib/mock";
 import { WEEK_FIELD_DOCS, WEEK_TEMPLATE, weekContentSchema, toYoutubeId, type WeekContentInput } from "@/lib/schemas";
 import { ASSIGNMENT_LABEL } from "@/lib/assets";
@@ -24,6 +25,7 @@ function toInput(w: WeekContent) {
 
 export default function ContentPage() {
   const db = useDb();
+  const cohort = useCohort();
   const [week, setWeek] = useState(1);
   const [preview, setPreview] = useState<WeekContentInput | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -42,7 +44,7 @@ export default function ContentPage() {
 
   return (
     <div>
-      <PageHeader title="Week content" sub="Upload each week's readings, videos, quiz and assignment as one JSON file. Students see it as soon as it's published." />
+      <PageHeader eyebrow={cohort?.name} title="Week content" sub="Upload each week's readings, videos, quiz and assignment as one JSON file. Students see it as soon as it's published." />
 
       <div className="no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Week">
         {JOURNEY.map((j) => {
@@ -52,7 +54,7 @@ export default function ContentPage() {
             <button key={j.week} role="tab" aria-selected={on} onClick={() => { setWeek(j.week); setPreview(null); }}
               className={cn("flex h-16 w-28 shrink-0 flex-col items-start justify-center rounded-xl border px-3 text-left", on ? "border-primary bg-primary-soft text-on-primary-soft" : "border-line hover:bg-black/[0.04]")}>
               <span className="text-sm font-medium">Week {j.week}</span>
-              <span className="text-xs text-ink-2">{w ? (w.published ? "Published" : "Draft") : "Empty"}</span>
+              <span className="text-xs text-ink-2">{w ? (w.published ? "Published" : "Draft") : "Empty"}{cohort && weekDate(cohort, j.week) ? ` · ${fmtDate(weekDate(cohort, j.week)!)}` : ""}</span>
             </button>
           );
         })}

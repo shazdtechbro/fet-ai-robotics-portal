@@ -38,6 +38,9 @@ jobs:
       - name: Type-check
         run: npx tsc --noEmit -p .
 
+      - name: Check migrations and SQL against embedded Postgres
+        run: npx tsx scripts/sqlcheck.ts
+
       - name: Download the AWS RDS certificate bundle (TLS verification)
         run: curl -fsSL -o global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 

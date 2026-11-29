@@ -5,7 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { Mail, MessageCircle, Search } from "lucide-react";
 import { Avatar, ButtonLink, Empty, Input, PageHeader, Progress, Segmented, Sheet } from "@/components/ui";
-import { useDb } from "@/lib/store";
+import { actions, useCohort, useDb, useRawDb } from "@/lib/store";
+import { toast } from "@/components/ui/toast";
+import { STATUS_LABEL, cohortStatus } from "@/lib/cohorts";
 import { lastActive, overallProgress, riskLevel, userXp, weekCompletion } from "@/lib/stats";
 import { ART } from "@/lib/assets";
 import { JOURNEY } from "@/lib/mock";
@@ -16,6 +18,8 @@ type Filter = "all" | keyof typeof RISK_LABEL;
 
 function StudentsInner() {
   const db = useDb();
+  const raw = useRawDb();
+  const cohort = useCohort();
   const router = useRouter();
   const params = useSearchParams();
   const [q, setQ] = useState("");
@@ -35,7 +39,7 @@ function StudentsInner() {
 
   return (
     <div>
-      <PageHeader title="Students" sub="Track progress and reach out. Sorted by lowest progress first." action={<ButtonLink href="/admin/email" variant="tonal"><Mail className="size-4" /> Email students</ButtonLink>} />
+      <PageHeader eyebrow={cohort?.name} title="Students" sub="Track progress and reach out. Sorted by lowest progress first." action={<ButtonLink href="/admin/email" variant="tonal"><Mail className="size-4" /> Email students</ButtonLink>} />
 
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center">
         <div className="relative lg:w-80">
@@ -140,6 +144,22 @@ function StudentsInner() {
                 );
               })}
             </ul>
+            <div className="mt-6 border-t border-line pt-6">
+              <label className="block">
+                <span className="mb-2 block text-sm font-medium text-ink-2">Cohort</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={open.u.cohortId ?? ""}
+                    onChange={(e) => { const to = raw.cohorts.find((c) => c.id === e.target.value); if (to && confirm(`Move ${open.u.name} to ${to.name}? Their progress starts fresh there; their ${cohort?.name ?? "current"} record is kept.`)) actions.moveStudent(open.u.id, to.id).then(() => { toast(`Moved to ${to.name}`); router.push("/admin/students", { scroll: false }); }, () => {}); }}
+                    className="h-12 rounded-xl border border-outline bg-surface px-4 text-sm"
+                    aria-label="Move to cohort"
+                  >
+                    {raw.cohorts.filter((c) => !c.archived || c.id === open.u.cohortId).map((c) => <option key={c.id} value={c.id}>{c.name} · {STATUS_LABEL[cohortStatus(c)]}</option>)}
+                  </select>
+                  <span className="text-sm text-ink-2">Change to move this student to another cohort.</span>
+                </div>
+              </label>
+            </div>
             <p className="mt-4 text-sm text-ink-2">Joined {fmtDateTime(open.u.joinedAt)}{open.last ? ` · last active ${timeAgo(open.last)}` : ""}</p>
           </div>
         )}

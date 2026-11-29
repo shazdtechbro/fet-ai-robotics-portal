@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Avatar, PageHeader, Progress, SectionTitle } from "@/components/ui";
-import { useDb } from "@/lib/store";
+import { useCohort, useDb } from "@/lib/store";
+import { STATUS_LABEL, cohortStatus, currentWeek, startLabel } from "@/lib/cohorts";
 import { useNow } from "@/lib/use-now";
 import { lastActive, overallProgress, riskLevel, weekCompletion } from "@/lib/stats";
 import { timeAgo } from "@/lib/utils";
 
 export default function AdminOverview() {
   const db = useDb();
+  const cohort = useCohort();
   const students = db.users.filter((u) => u.role === "student");
   const weeks = db.weeks.filter((w) => w.published);
   const latest = weeks.at(-1);
@@ -30,7 +32,7 @@ export default function AdminOverview() {
 
   return (
     <div>
-      <PageHeader title="Overview" sub="Cohort 1 at a glance." />
+      <PageHeader eyebrow={cohort ? `${cohort.name} · ${STATUS_LABEL[cohortStatus(cohort)]}${currentWeek(cohort) ? ` · week ${currentWeek(cohort)}` : ""}` : undefined} title="Overview" sub={cohort ? (cohortStatus(cohort) === "unscheduled" ? "Set this cohort's start date on the Cohorts page." : cohortStatus(cohort) === "upcoming" ? `Starts ${startLabel(cohort.startDate)}. Upload week 1 and share the join link.` : "This cohort at a glance.") : "Create a cohort to get started."} />
       <dl className="grid grid-cols-2 gap-x-6 gap-y-8 border-y border-line py-6 lg:grid-cols-4">
         {stats.map((s) => (
           <div key={s.l}>
@@ -45,7 +47,7 @@ export default function AdminOverview() {
         <section>
           <SectionTitle action={<Link href="/admin/students?filter=at-risk" className="text-sm font-medium text-primary">View all</Link>}>Needs attention</SectionTitle>
           <p className="-mt-1 mb-4 text-sm text-ink-2">Under 25% progress. A quick WhatsApp message often helps.</p>
-          {atRisk.length === 0 ? <p className="text-ink-2">Everyone is on track.</p> : (
+          {weeks.length === 0 ? <p className="text-ink-2">Nothing to track until week 1 is released.</p> : atRisk.length === 0 ? <p className="text-ink-2">Everyone is on track.</p> : (
             <ul className="divide-y divide-line border-y border-line">
               {atRisk.slice(0, 6).map((u) => (
                 <li key={u.id}>

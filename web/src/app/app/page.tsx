@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { ArrowRight, Check, ChevronRight, Timer } from "lucide-react";
 import { Art, Avatar, ButtonLink, Progress, SectionTitle } from "@/components/ui";
-import { useDb, useMe } from "@/lib/store";
+import { useCohort, useDb, useMe } from "@/lib/store";
+import { cohortStatus, currentWeek, startLabel } from "@/lib/cohorts";
 import { useNow } from "@/lib/use-now";
 import { leaderboard, level, overallProgress, userXp, weekCompletion } from "@/lib/stats";
 import { WEEK_BADGE } from "@/lib/assets";
@@ -17,6 +18,10 @@ function greeting() {
 export default function StudentHome() {
   const db = useDb();
   const me = useMe()!;
+  const now = useNow();
+  const cohort = useCohort();
+  const upcoming = cohort ? ["upcoming", "unscheduled"].includes(cohortStatus(cohort, now)) : false;
+  const wkNow = cohort ? currentWeek(cohort, now) : null;
   const xp = userXp(db, me.id);
   const lv = level(xp);
   const overall = overallProgress(db, me.id);
@@ -24,7 +29,6 @@ export default function StudentHome() {
   const current = weeks.find((w) => !weekCompletion(db, me.id, w).complete) ?? weeks.at(-1);
   const cc = current ? weekCompletion(db, me.id, current) : null;
 
-  const now = useNow();
   const openTrivia = db.trivia.find((t) => new Date(t.opensAt).getTime() <= now && new Date(t.closesAt).getTime() > now && !db.attempts.some((a) => a.userId === me.id && a.week === t.week));
   const spotlight = [...db.spotlights].sort((a, b) => b.week - a.week)[0];
   const spotUser = spotlight && db.users.find((u) => u.id === spotlight.userId);
@@ -46,10 +50,11 @@ export default function StudentHome() {
     <div className="space-y-12">
       {/* Greeting + headline stats (typography, not boxes) */}
       <section className="">
-        <p className="text-ink-2">{greeting()}, {firstName(me.name)}</p>
+        <p className="text-ink-2">{greeting()}, {firstName(me.name)}{cohort ? ` · ${cohort.name}${wkNow ? `, week ${wkNow}` : ""}` : ""}</p>
         <h1 className="mt-1 font-display text-headline font-normal lg:text-headline-lg">
-          {overall.completedWeeks === 0 ? "Let's get your first week done." : `${overall.completedWeeks} of 8 weeks complete.`}
+          {upcoming && cohort ? (cohort.startDate ? `${cohort.name} starts ${startLabel(cohort.startDate)}.` : `${cohort.name}: start date to be announced.`) : overall.completedWeeks === 0 ? "Let's get your first week done." : `${overall.completedWeeks} of 8 weeks complete.`}
         </h1>
+        {upcoming && <p className="mt-2 max-w-xl text-ink-2">Week 1 opens when the cohort starts. Until then, set up your profile, join the WhatsApp group and look through the opportunities below.</p>}
         <dl className="mt-6 grid grid-cols-3 border-y border-line py-4 text-sm">
           <div>
             <dt className="text-muted">Level</dt>

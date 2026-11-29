@@ -6,7 +6,9 @@
     "dev": "tsx watch src/dev.ts",
     "build": "node scripts/build.mjs",
     "migrate": "tsx scripts/migrate.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:sql": "tsx scripts/sqlcheck.ts",
+    "test:smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -17,6 +19,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@hono/node-server": "^2.1.11",
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",

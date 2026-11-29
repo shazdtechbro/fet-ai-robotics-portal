@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { LayoutDashboard, Users, Mail, BookOpen, Timer, Inbox, Briefcase, Star, Award, ShieldCheck, Menu, X, LogOut, GraduationCap } from "lucide-react";
+import { LayoutDashboard, Users, Mail, BookOpen, Timer, Inbox, Briefcase, Star, Award, ShieldCheck, Menu, X, LogOut, GraduationCap, CalendarRange } from "lucide-react";
+import { CohortSwitcher } from "@/components/cohort-switcher";
 import { Logo } from "@/components/brand";
 import { Avatar, Skeleton } from "@/components/ui";
 import { actions, useDb, useHydrated, useMe } from "@/lib/store";
@@ -39,10 +40,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
       { href: "/admin/content", label: "Week content", icon: BookOpen },
       { href: "/admin/quizzes", label: "Trivia & quizzes", icon: Timer },
       { href: "/admin/submissions", label: "Submissions", icon: Inbox, count: pending },
-      { href: "/admin/certificate", label: "Certificate", icon: Award },
     ] },
-    { group: "Community", items: [{ href: "/admin/opportunities", label: "Opportunities", icon: Briefcase }] },
-    { group: "Settings", items: [{ href: "/admin/admins", label: "Admins", icon: ShieldCheck }] },
+    { group: "All cohorts", items: [
+      { href: "/admin/cohorts", label: "Cohorts", icon: CalendarRange },
+      { href: "/admin/opportunities", label: "Opportunities", icon: Briefcase },
+      { href: "/admin/certificate", label: "Certificate", icon: Award },
+      { href: "/admin/admins", label: "Admins", icon: ShieldCheck },
+    ] },
   ];
 
   const nav = (
@@ -87,14 +91,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh lg:grid lg:grid-cols-[256px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto border-r border-line px-3 py-4 lg:flex">
         <div className="px-3"><Logo href="/admin" /></div>
+        <div className="px-1"><CohortSwitcher /></div>
         {nav}
         <div className="mt-auto">{footer}</div>
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-canvas px-2 lg:hidden">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-canvas pl-2 pr-4 lg:hidden">
           <button onClick={() => setOpen(true)} className="grid size-12 place-items-center rounded-full hover:bg-black/[0.04]" aria-label="Open menu"><Menu className="size-6" strokeWidth={1.75} /></button>
-          <span className="font-display text-title">Admin</span>
+          <CohortSwitcher compact />
         </header>
         <main className="mx-auto w-full max-w-6xl animate-fade px-4 pb-16 pt-6 sm:px-6 lg:px-10 lg:pt-10">{children}</main>
       </div>

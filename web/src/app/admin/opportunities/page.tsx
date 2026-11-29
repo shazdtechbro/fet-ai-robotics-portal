@@ -4,17 +4,17 @@ import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, Empty, Field, Input, PageHeader, Select, Sheet, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb } from "@/lib/store";
+import { actions, useRawDb } from "@/lib/store";
 import { ART } from "@/lib/assets";
 import { daysUntil, fmtDate, timeAgo } from "@/lib/utils";
 import type { Opportunity, OpportunityType } from "@/lib/types";
 
 const TYPES: OpportunityType[] = ["Internship", "Hackathon", "Scholarship", "Event", "Course", "Job", "Competition"];
-type Form = { id?: string; title: string; org: string; type: OpportunityType; location: string; deadline: string; link: string; description: string; tags: string };
-const empty: Form = { title: "", org: "", type: "Internship", location: "", deadline: "", link: "", description: "", tags: "" };
+type Form = { id?: string; title: string; org: string; type: OpportunityType; location: string; deadline: string; link: string; description: string; tags: string; cohortIds: string[] };
+const empty: Form = { title: "", org: "", type: "Internship", location: "", deadline: "", link: "", description: "", tags: "", cohortIds: [] };
 
 export default function AdminOpportunities() {
-  const db = useDb();
+  const db = useRawDb();
   const [form, setForm] = useState<Form | null>(null);
   const [err, setErr] = useState<Record<string, string>>({});
   const [del, setDel] = useState<Opportunity | null>(null);
@@ -24,7 +24,7 @@ export default function AdminOpportunities() {
 
   function edit(o: Opportunity) {
     setErr({});
-    setForm({ id: o.id, title: o.title, org: o.org, type: o.type, location: o.location, deadline: o.deadline ?? "", link: o.link, description: o.description, tags: o.tags.join(", ") });
+    setForm({ id: o.id, title: o.title, org: o.org, type: o.type, location: o.location, deadline: o.deadline ?? "", link: o.link, description: o.description, tags: o.tags.join(", "), cohortIds: o.cohortIds ?? [] });
   }
 
   async function save() {
@@ -42,6 +42,7 @@ export default function AdminOpportunities() {
       id: form.id, title: form.title.trim(), org: form.org.trim(), type: form.type, location: form.location.trim() || "Remote",
       deadline: form.deadline || undefined, link: form.link.trim(), description: form.description.trim(),
       tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean),
+      cohortIds: form.cohortIds,
     });
     toast(form.id ? "Opportunity updated" : "Opportunity posted. Students can see it now.");
     setForm(null);
@@ -50,7 +51,7 @@ export default function AdminOpportunities() {
 
   return (
     <div>
-      <PageHeader title="Opportunities" sub="Internships, hackathons, scholarships and events for the bloc." action={<Button onClick={() => { setErr({}); setForm(empty); }}><Plus className="size-4" /> Post opportunity</Button>} />
+      <PageHeader title="Opportunities" sub="Internships, hackathons, scholarships and events. Share with every cohort or only the ones you choose." action={<Button onClick={() => { setErr({}); setForm(empty); }}><Plus className="size-4" /> Post opportunity</Button>} />
 
       {list.length === 0 ? <Empty art={ART.emptyNothing} title="Nothing posted yet" body="Post the first opportunity for your students." /> : (
         <ul className="divide-y divide-line border-y border-line">
@@ -60,7 +61,7 @@ export default function AdminOpportunities() {
               <li key={o.id} className="flex items-center gap-4 py-4">
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{o.title}</div>
-                  <div className="truncate text-sm text-ink-2">{o.type} · {o.org} · {d === null ? "No deadline" : d < 0 ? `Closed ${fmtDate(o.deadline!)}` : `Closes ${fmtDate(o.deadline!)}`} · posted {timeAgo(o.postedAt)} · saved by {saves(o.id)}</div>
+                  <div className="truncate text-sm text-ink-2">{o.cohortIds?.length ? o.cohortIds.map((id) => db.cohorts.find((c) => c.id === id)?.name).filter(Boolean).join(", ") : "All cohorts"} · {o.type} · {o.org} · {d === null ? "No deadline" : d < 0 ? `Closed ${fmtDate(o.deadline!)}` : `Closes ${fmtDate(o.deadline!)}`} · posted {timeAgo(o.postedAt)} · saved by {saves(o.id)}</div>
                 </div>
                 <button onClick={() => edit(o)} className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-black/[0.04]" aria-label={`Edit ${o.title}`}><Pencil className="size-4" /></button>
                 <button onClick={() => setDel(o)} className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-black/[0.04]" aria-label={`Delete ${o.title}`}><Trash2 className="size-4" /></button>
@@ -83,6 +84,20 @@ export default function AdminOpportunities() {
             <Field label="Application link" error={err.link}><Input type="url" value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} placeholder="https://" /></Field>
             <Field label="Description" error={err.description}><Textarea rows={5} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Who it's for, what it offers, how to apply" /></Field>
             <Field label="Tags (optional)" hint="Comma separated, e.g. Paid, Remote, 300L+"><Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></Field>
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium text-ink-2">Who sees it</legend>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={form.cohortIds.length === 0} onClick={() => setForm({ ...form, cohortIds: [] })}
+                  className={`h-9 rounded-lg border px-3 text-sm font-medium ${form.cohortIds.length === 0 ? "border-primary bg-primary-soft text-on-primary-soft" : "border-outline text-ink-2 hover:bg-black/[0.04]"}`}>All cohorts</button>
+                {db.cohorts.filter((c) => !c.archived).map((c) => {
+                  const on = form.cohortIds.includes(c.id);
+                  return (
+                    <button key={c.id} type="button" aria-pressed={on} onClick={() => setForm({ ...form, cohortIds: on ? form.cohortIds.filter((x) => x !== c.id) : [...form.cohortIds, c.id] })}
+                      className={`h-9 rounded-lg border px-3 text-sm font-medium ${on ? "border-primary bg-primary-soft text-on-primary-soft" : "border-outline text-ink-2 hover:bg-black/[0.04]"}`}>{c.name}</button>
+                  );
+                })}
+              </div>
+            </fieldset>
             <div className="flex justify-end gap-3 pt-2">
               <Button type="button" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
               <Button type="submit" loading={saving}>{form.id ? "Save changes" : "Post"}</Button>

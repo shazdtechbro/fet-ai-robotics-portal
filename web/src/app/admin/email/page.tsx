@@ -6,7 +6,7 @@ import { Send } from "lucide-react";
 import { Button, Field, Input, PageHeader, SectionTitle, Select, Textarea } from "@/components/ui";
 import { RecipientPicker } from "@/components/recipient-picker";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb } from "@/lib/store";
+import { actions, useCohort, useDb } from "@/lib/store";
 import { overallProgress } from "@/lib/stats";
 import { fillTemplate, firstName, fmtDateTime } from "@/lib/utils";
 import type { Db, User } from "@/lib/types";
@@ -32,6 +32,7 @@ function varsFor(db: Db, u: User) {
 
 function EmailInner() {
   const db = useDb();
+  const cohort = useCohort();
   const params = useSearchParams();
   const to = params.get("to");
   const [ids, setIds] = useState<string[]>(to ? [to] : []);
@@ -66,7 +67,7 @@ function EmailInner() {
 
   return (
     <div>
-      <PageHeader title="Email students" sub="Each student receives their own copy, personalised with the fields below. Emails are sent from your connected Gmail." />
+      <PageHeader eyebrow={cohort?.name} title="Email students" sub="Each student receives their own copy, personalised with the fields below. Emails are sent from your connected Gmail." />
 
       <div className="grid gap-12 lg:grid-cols-[1fr_1fr]">
         <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); if (canSend) send(); }}>

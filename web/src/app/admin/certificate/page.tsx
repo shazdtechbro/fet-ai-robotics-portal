@@ -5,7 +5,7 @@ import { ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { Button, Field, Input, PageHeader, SectionTitle, Textarea } from "@/components/ui";
 import { Certificate } from "@/components/certificate";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb } from "@/lib/store";
+import { actions, useCohort, useRawDb } from "@/lib/store";
 import type { CertificateSettings, Signatory } from "@/lib/types";
 
 /** Read an image, downscale to maxW, and report whether it has transparency. */
@@ -53,7 +53,8 @@ function ImageSlot({ label, hint, value, onChange, maxW }: { label: string; hint
 }
 
 export default function CertificateAdmin() {
-  const db = useDb();
+  const db = useRawDb();
+  const cohort = useCohort();
   const [s, setS] = useState<CertificateSettings>(db.certificate);
   const [previewName, setPreviewName] = useState("Adaeze Okafor");
   const [saving, setSaving] = useState(false);
@@ -78,9 +79,9 @@ export default function CertificateAdmin() {
             <SectionTitle>Wording</SectionTitle>
             <Field label="Heading"><Input value={s.heading} onChange={(e) => setS({ ...s, heading: e.target.value })} /></Field>
             <Field label="Programme name"><Input value={s.programme} onChange={(e) => setS({ ...s, programme: e.target.value })} /></Field>
-            <Field label="Citation" hint="Use {{name}}, {{programme}} and {{cohort}}; they're filled in for each student."><Textarea rows={4} value={s.body} onChange={(e) => setS({ ...s, body: e.target.value })} /></Field>
+            <Field label="Citation" hint="Use {{name}}, {{programme}} and {{cohort}} (the student's cohort name); they're filled in for each student."><Textarea rows={4} value={s.body} onChange={(e) => setS({ ...s, body: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-4">
-              <Field label="Cohort line"><Input value={s.cohort} onChange={(e) => setS({ ...s, cohort: e.target.value })} /></Field>
+              <Field label="Session line" hint="Shown after the cohort name"><Input value={s.cohort} onChange={(e) => setS({ ...s, cohort: e.target.value })} placeholder="2026/2027 session" /></Field>
               <Field label="Weeks to unlock" hint="Out of 8"><Input type="number" min={1} max={8} value={s.passWeeks} onChange={(e) => setS({ ...s, passWeeks: Math.min(8, Math.max(1, Number(e.target.value))) })} /></Field>
             </div>
             <Field label="Issuer line"><Input value={s.issuer} onChange={(e) => setS({ ...s, issuer: e.target.value })} /></Field>
@@ -121,7 +122,7 @@ export default function CertificateAdmin() {
               {previewName && <button onClick={() => setPreviewName("")} className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full hover:bg-black/[0.06]" aria-label="Clear"><X className="size-3" /></button>}
             </div>
           }>Live preview</SectionTitle>
-          <Certificate s={s} name={previewName || "Student Name"} date={new Date().toISOString()} certId="FET-AIR-SAMPLE" />
+          <Certificate s={s} cohortName={cohort?.name} name={previewName || "Student Name"} date={new Date().toISOString()} certId="FET-AIR-SAMPLE" />
           <p className="mt-4 text-sm text-ink-2">Students can print theirs or save it as a PDF from their certificate page once they&apos;ve completed {s.passWeeks} of 8 weeks.</p>
         </section>
       </div>

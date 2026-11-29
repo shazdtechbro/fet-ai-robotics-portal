@@ -5,12 +5,13 @@ import { Suspense, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { Avatar, Button, Empty, Field, PageHeader, Segmented, Sheet, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb } from "@/lib/store";
+import { actions, useCohort, useDb } from "@/lib/store";
 import { ART, ASSIGNMENT_LABEL } from "@/lib/assets";
 import { cn, fmtDateTime, timeAgo } from "@/lib/utils";
 
 function SubmissionsInner() {
   const db = useDb();
+  const cohort = useCohort();
   const router = useRouter();
   const params = useSearchParams();
   const [status, setStatus] = useState<"pending" | "reviewed" | "all">("pending");
@@ -44,7 +45,7 @@ function SubmissionsInner() {
 
   return (
     <div>
-      <PageHeader title="Submissions" sub="Oldest first. Score out of 10 and leave a sentence of feedback; students see it on their assignment page." />
+      <PageHeader eyebrow={cohort?.name} title="Submissions" sub="Oldest first. Score out of 10 and leave a sentence of feedback; students see it on their assignment page." />
       <div className="mb-6 flex flex-col gap-4 sm:flex-row">
         <Segmented value={status} onChange={setStatus} options={[{ value: "pending", label: `To review (${pendingIds.length})` }, { value: "reviewed", label: "Reviewed" }, { value: "all", label: "All" }]} />
         {weeks.length > 1 && <Segmented value={week} onChange={setWeek} options={[{ value: "all", label: "All weeks" }, ...weeks.map((w) => ({ value: String(w), label: `Week ${w}` }))]} />}

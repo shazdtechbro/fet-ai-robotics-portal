@@ -5,7 +5,8 @@ import { ArrowDown, ArrowUp, Download, Plus, Trash2, X } from "lucide-react";
 import { Button, Field, Input, PageHeader, SectionTitle, Segmented, Sheet, Textarea } from "@/components/ui";
 import { JsonUploader, downloadJson } from "@/components/json-uploader";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb } from "@/lib/store";
+import { actions, useCohort, useDb } from "@/lib/store";
+import { weekDate } from "@/lib/cohorts";
 import { DEFAULT_TRIVIA_SETTINGS, JOURNEY } from "@/lib/mock";
 import { TRIVIA_FIELD_DOCS, TRIVIA_TEMPLATE, formatIssues, triviaSchema } from "@/lib/schemas";
 import { cn, fmtDateTime } from "@/lib/utils";
@@ -18,13 +19,15 @@ const toLocal = (iso: string) => { const d = new Date(iso); const p = (n: number
 const blankQ = (): Q => ({ prompt: "", options: ["", ""], answer: 0, explanation: "" });
 
 function fromTrivia(t: Trivia): Draft {
-  const { updatedAt: _u, ...rest } = t;
-  void _u;
+  const { updatedAt: _u, cohortId: _c, ...rest } = t;
+  void _u; void _c;
   return { ...rest, questions: t.questions.map(({ prompt, options, answer, explanation }) => ({ prompt, options, answer, explanation: explanation ?? "" })) };
 }
-function newDraft(week: number): Draft {
-  const open = new Date(); open.setMinutes(0, 0, 0);
-  const close = new Date(open.getTime() + 3 * 86400000);
+function newDraft(week: number, cohortStart?: string | null): Draft {
+  // Default: opens Friday 6pm of that week, closes Sunday midnight (or now + 3 days without a cohort).
+  const base = cohortStart ? new Date(new Date(`${cohortStart}T18:00:00+01:00`).getTime() + ((week - 1) * 7 + 4) * 86400000) : new Date();
+  const open = new Date(base); if (!cohortStart) open.setMinutes(0, 0, 0);
+  const close = new Date(open.getTime() + (cohortStart ? 2 * 86400000 + 6 * 3600000 - 60000 : 3 * 86400000));
   return { ...DEFAULT_TRIVIA_SETTINGS, week, title: `Week ${week} Speed Round`, opensAt: open.toISOString(), closesAt: close.toISOString(), questions: [blankQ()] };
 }
 
@@ -41,9 +44,10 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
 
 export default function QuizzesPage() {
   const db = useDb();
+  const cohort = useCohort();
   const [week, setWeek] = useState(1);
   const existing = db.trivia.find((t) => t.week === week);
-  const [d, setD] = useState<Draft>(() => (existing ? fromTrivia(existing) : newDraft(week)));
+  const [d, setD] = useState<Draft>(() => (existing ? fromTrivia(existing) : newDraft(week, cohort?.startDate)));
   const [mode, setMode] = useState<"form" | "json">("form");
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -52,7 +56,7 @@ export default function QuizzesPage() {
   function selectWeek(w: number) {
     const t = db.trivia.find((x) => x.week === w);
     setWeek(w);
-    setD(t ? fromTrivia(t) : newDraft(w));
+    setD(t ? fromTrivia(t) : newDraft(w, cohort?.startDate));
     setErrors([]);
   }
 
@@ -76,7 +80,7 @@ export default function QuizzesPage() {
 
   return (
     <div>
-      <PageHeader title="Trivia & quizzes" sub="Build each week's timed trivia round your way: timing, attempts, shuffling, scoring and questions." />
+      <PageHeader eyebrow={cohort?.name} title="Trivia & quizzes" sub="Build each week's timed trivia round your way: timing, attempts, shuffling, scoring and questions." />
 
       <div className="no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Week">
         {JOURNEY.map((j) => {
@@ -85,7 +89,7 @@ export default function QuizzesPage() {
           return (
             <button key={j.week} role="tab" aria-selected={on} onClick={() => selectWeek(j.week)} className={cn("flex h-16 w-28 shrink-0 flex-col items-start justify-center rounded-xl border px-3 text-left", on ? "border-primary bg-primary-soft text-on-primary-soft" : "border-line hover:bg-black/[0.04]")}>
               <span className="text-sm font-medium">Week {j.week}</span>
-              <span className="text-xs text-ink-2">{t ? `${t.questions.length} questions` : "Not set"}</span>
+              <span className="text-xs text-ink-2">{t ? `${t.questions.length} questions` : "Not set"}{cohort && weekDate(cohort, j.week) ? ` · ${new Date(weekDate(cohort, j.week)!).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}` : ""}</span>
             </button>
           );
         })}
@@ -181,7 +185,7 @@ export default function QuizzesPage() {
         <p className="text-ink-2">This removes the round and its {attempts.length} attempt{attempts.length === 1 ? "" : "s"} from the leaderboard. This can&apos;t be undone.</p>
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-          <Button variant="dark" onClick={() => { setConfirmDelete(false); actions.deleteTrivia(week).then(() => { setD(newDraft(week)); toast("Round deleted"); }, () => {}); }}>Delete round</Button>
+          <Button variant="dark" onClick={() => { setConfirmDelete(false); actions.deleteTrivia(week).then(() => { setD(newDraft(week, cohort?.startDate)); toast("Round deleted"); }, () => {}); }}>Delete round</Button>
         </div>
       </Sheet>
     </div>

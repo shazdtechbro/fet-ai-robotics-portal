@@ -4,11 +4,11 @@ import { useState } from "react";
 import { UserPlus } from "lucide-react";
 import { Avatar, Button, Field, Input, PageHeader, SectionTitle, Sheet } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb, useMe } from "@/lib/store";
+import { actions, useRawDb, useMe } from "@/lib/store";
 import type { User } from "@/lib/types";
 
 export default function AdminsPage() {
-  const db = useDb();
+  const db = useRawDb();
   const me = useMe()!;
   const [email, setEmail] = useState("");
   const [err, setErr] = useState("");

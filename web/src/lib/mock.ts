@@ -1,10 +1,9 @@
-import type { CertificateSettings, Db, Opportunity, Question, Submission, TriviaAttempt, TriviaSettings, User, WeekContent, WeekProgress } from "./types";
+import type { CertificateSettings, Cohort, Db, Opportunity, Question, Submission, TriviaAttempt, TriviaSettings, User, WeekContent, WeekProgress } from "./types";
 
 export const PROGRAM = {
   name: "AI & Robotics Bloc",
   org: "Forum for Emerging Technology",
   school: "University of Lagos",
-  start: "2026-12-07", // Monday of week 1
   weeks: 8,
   certificatePassMark: 70, // % of requirements
 };
@@ -36,6 +35,7 @@ function rng(seed: number) {
 const q = (id: string, prompt: string, options: string[], answer: number, explanation?: string): Question => ({ id, prompt, options, answer, explanation });
 
 const WEEK1: WeekContent = {
+  cohortId: "c_1",
   week: 1,
   title: "What is AI, really?",
   theme: "AI foundations",
@@ -79,6 +79,7 @@ const WEEK1: WeekContent = {
 };
 
 const WEEK2: WeekContent = {
+  cohortId: "c_1",
   week: 2,
   title: "AI in everyday life & responsible use",
   theme: "AI foundations",
@@ -136,20 +137,31 @@ export const DEFAULT_CERTIFICATE: CertificateSettings = {
   heading: "Certificate of Completion",
   programme: "AI & Robotics Bloc Learning Programme",
   body: "This certifies that {{name}} has successfully completed the eight-week {{programme}}, covering AI foundations, how AI systems work, robotics and sensors, and a practical build project.",
-  cohort: "Cohort 1 · 2026/2027",
+  cohort: "",
   issuer: "Forum for Emerging Technology, University of Lagos",
   signatories: [{ id: "sig_1", name: "Sanni Shazily Oladipupo", title: "Bloc Head, AI & Robotics" }],
   passWeeks: 6,
 };
 
 export const ADMIN_ID = "u_admin";
+export const COHORT_1 = "c_1";
+export const COHORT_2 = "c_2";
+
+/** Demo: Cohort 1 is mid-programme, Cohort 2 is enrolling now and starts in a few weeks. */
+function seedCohorts(): Cohort[] {
+  const monday = (offsetDays: number) => { const d = new Date(Date.now() + offsetDays * DAY); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+  return [
+    { id: COHORT_1, name: "Cohort 1", startDate: monday(-10), weeks: 8, enrolmentOpen: false, code: "AIR-C1", archived: false, createdAt: ago(40) },
+    { id: COHORT_2, name: "Cohort 2", startDate: monday(35), weeks: 8, enrolmentOpen: true, code: "AIR-C2", archived: false, createdAt: ago(3) },
+  ];
+}
 export const DEMO_STUDENT_ID = "u_1";
 
 function seedUsers(): User[] {
   const r = rng(7);
   const admin: User = {
     id: ADMIN_ID, name: "Sanni Shazily Oladipupo", email: "admin@fet.unilag", whatsapp: "+2348000000000",
-    department: "Bloc Head", level: "Lead", avatar: "initials", role: "admin", joinedAt: ago(30, 9),
+    department: "Bloc Head", level: "Lead", avatar: "initials", role: "admin", joinedAt: ago(30, 9), cohortId: null,
   };
   const students = NAMES.map((name, i): User => {
     const [first, last] = name.split(" ");
@@ -165,6 +177,7 @@ function seedUsers(): User[] {
       role: "student",
       bio: i === 0 ? "Curious about robots that help farmers. Learning Python." : undefined,
       joinedAt: ago(14 - (i % 4), 10 + (i % 8)),
+      cohortId: i < 20 ? COHORT_1 : COHORT_2,
     };
   });
   return [admin, ...students];
@@ -175,7 +188,7 @@ function seedActivity(users: User[]) {
   const progress: Db["progress"] = {};
   const submissions: Submission[] = [];
   const attempts: TriviaAttempt[] = [];
-  users.filter((u) => u.role === "student").forEach((u, i) => {
+  users.filter((u) => u.role === "student" && u.cohortId === COHORT_1).forEach((u, i) => {
     const engagement = i === 0 ? 0.9 : r(); // demo student is quite active
     const p: Record<number, WeekProgress> = {};
     if (engagement > 0.15) {
@@ -187,7 +200,7 @@ function seedActivity(users: User[]) {
       };
       if (engagement > 0.45) {
         submissions.push({
-          id: `s_${u.id}_1`, userId: u.id, week: 1, type: "explain",
+          id: `s_${u.id}_1`, cohortId: COHORT_1, userId: u.id, week: 1, type: "explain",
           text: "AI is like a very fast student that learns from examples. When you open Google Maps in Lagos traffic, it has studied millions of trips to guess how long Third Mainland Bridge will take…",
           submittedAt: ago(1 + (i % 4), 15),
           status: engagement > 0.7 ? "reviewed" : "pending",
@@ -199,7 +212,7 @@ function seedActivity(users: User[]) {
         const total = 8;
         const correct = Math.min(total, Math.max(2, Math.round(engagement * total + (r() - 0.5) * 2)));
         const timeMs = Math.round((60 + r() * 90) * 1000);
-        attempts.push({ userId: u.id, week: 1, correct, total, timeMs, points: triviaPoints(correct, total, timeMs, 20), at: ago(1 + (i % 3), 20) });
+        attempts.push({ cohortId: COHORT_1, userId: u.id, week: 1, correct, total, timeMs, points: triviaPoints(correct, total, timeMs, 20), at: ago(1 + (i % 3), 20) });
       }
     }
     if (engagement > 0.6 && i !== 0) {
@@ -229,14 +242,18 @@ const OPPS: Opportunity[] = [
 export function seedDb(): Db {
   const users = seedUsers();
   const { progress, submissions, attempts } = seedActivity(users);
+  const cohorts = seedCohorts();
   return {
+    cohorts,
     users,
     adminInvites: [],
     certificate: DEFAULT_CERTIFICATE,
-    weeks: [WEEK1, WEEK2],
+    // Cohort 2 starts with a copy of Cohort 1's week 1, still a draft.
+    weeks: [WEEK1, WEEK2, { ...WEEK1, cohortId: COHORT_2, published: false }],
     trivia: [
       {
         ...DEFAULT_TRIVIA_SETTINGS,
+        cohortId: COHORT_1,
         week: 1, title: "Week 1 Speed Round",
         opensAt: ago(3, 18), closesAt: new Date(Date.now() + 4 * DAY).toISOString(),
         updatedAt: ago(4),
@@ -256,7 +273,7 @@ export function seedDb(): Db {
     submissions,
     attempts,
     opportunities: OPPS,
-    spotlights: [{ week: 1, userId: "u_3", title: "AI Lead of the Week", reason: "Top trivia score and the clearest Week 1 explanation." }],
+    spotlights: [{ cohortId: COHORT_1, week: 1, userId: "u_3", title: "AI Lead of the Week", reason: "Top trivia score and the clearest Week 1 explanation." }],
     emails: [],
     savedOpportunities: { [DEMO_STUDENT_ID]: ["o3"] },
   };

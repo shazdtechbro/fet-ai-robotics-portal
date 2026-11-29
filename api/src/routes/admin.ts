@@ -5,7 +5,7 @@ import { requireAdmin, requireUser, type Env } from "../auth.js";
 import { frontendUrl, sendMail } from "../mail.js";
 import { triviaSchema, weekContentSchema } from "../schemas.js";
 import { bad, fillTemplate, firstName, parse } from "../util.js";
-import { toWeekContent, userView, type UserRow } from "../views.js";
+import { attemptView, cohortView, oppView, subView, toWeekContent, userView, type AttemptRow, type CohortRow, type UserRow } from "../views.js";
 import { BEST_ATTEMPTS_SQL, XP_SQL, certificateSettings } from "./student.js";
 import type { Trivia, WeekContent } from "../types.js";
 
@@ -31,90 +31,149 @@ function progressFor(
   return { pct: total ? Math.round((done / total) * 100) : 0, completedWeeks };
 }
 
+const code = (name: string) => `${(name.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 6) || "COHORT")}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+
 export const admin = new Hono<Env>();
-admin.use("*", requireUser, requireAdmin);
+// Only /admin/* requires an admin (the router is mounted at the root).
+admin.use("/admin/*", requireUser, requireAdmin);
 
-const oppView = (o: Record<string, any>) => ({ id: o.id, title: o.title, org: o.org, type: o.type, location: o.location, deadline: o.deadline ?? undefined, link: o.link, description: o.description, tags: o.tags, featured: o.featured, postedAt: o.posted_at.toISOString() });
-const subView = (s: Record<string, any>) => ({ id: s.id, userId: s.user_id, week: s.week, type: s.type, text: s.text ?? undefined, link: s.link ?? undefined, submittedAt: s.submitted_at.toISOString(), status: s.status, score: s.score ?? undefined, feedback: s.feedback ?? undefined });
+async function cohortOr404(id: string) {
+  const r = await q<CohortRow>("select * from cohorts where id = $1", [id]);
+  if (!r.rows[0]) throw bad("Cohort not found.", 404);
+  return r.rows[0];
+}
 
-/* ---------- Full dataset for the admin console, in the frontend's Db shape ---------- */
+/* ---------- Full dataset across cohorts (the console scopes it with the cohort switcher) ---------- */
 admin.get("/admin/bootstrap", async (c) => {
-  const [users, invites, weeks, trivia, progress, subs, best, counts, opps, saved, spots, emails, board, cert] = await Promise.all([
+  const [cohorts, users, invites, weeks, trivia, progress, subs, best, counts, opps, saved, spots, emails, board, cert] = await Promise.all([
+    q<CohortRow>("select * from cohorts order by start_date desc nulls first"),
     q<UserRow>("select * from users order by created_at"),
     q<{ email: string }>("select email from admin_invites order by created_at"),
-    q<{ week: number; content: WeekContent; published: boolean; updated_at: Date }>("select * from weeks order by week"),
-    q<{ data: Trivia; updated_at: Date }>("select data, updated_at from trivia order by week"),
-    q("select * from progress"),
+    q<{ cohort_id: string; week: number; content: WeekContent; published: boolean; updated_at: Date }>("select * from weeks order by week"),
+    q<{ cohort_id: string; data: Trivia; updated_at: Date }>("select cohort_id, data, updated_at from trivia order by week"),
+    q("select p.* from progress p join users u on u.id = p.user_id and u.cohort_id = p.cohort_id"),
     q("select * from submissions"),
-    q(BEST_ATTEMPTS_SQL),
-    q<{ user_id: string; week: number; n: number }>("select user_id, week, count(*)::int as n from trivia_attempts group by user_id, week"),
+    q<AttemptRow>(BEST_ATTEMPTS_SQL, [null]),
+    q<{ user_id: string; week: number; n: number }>("select a.user_id, a.week, count(*)::int as n from trivia_attempts a join users u on u.id = a.user_id and u.cohort_id = a.cohort_id group by a.user_id, a.week"),
     q("select * from opportunities order by posted_at desc"),
     q<{ user_id: string; opportunity_id: string }>("select * from saved_opportunities"),
     q("select * from spotlights"),
-    q("select * from emails order by sent_at desc limit 50"),
-    q<{ id: string; xp: number }>(XP_SQL),
+    q("select * from emails order by sent_at desc limit 100"),
+    q<{ id: string; xp: number }>(XP_SQL, [null]),
     certificateSettings(),
   ]);
+  // Progress is keyed by user for their *current* cohort (old cohorts' records stay in the database).
   const prog: Record<string, Record<number, unknown>> = {};
   for (const p of progress.rows) (prog[p.user_id] ??= {})[p.week] = { readingsDone: p.readings_done, videosDone: p.videos_done, assessmentScore: p.assessment_score ?? undefined, assessmentAt: p.assessment_at?.toISOString() };
   const savedMap: Record<string, string[]> = {};
   for (const s of saved.rows) (savedMap[s.user_id] ??= []).push(s.opportunity_id);
   return c.json({
+    cohorts: cohorts.rows.map(cohortView),
     users: users.rows.map(userView),
     adminInvites: invites.rows.map((r) => r.email),
     certificate: cert,
-    weeks: weeks.rows.map((w) => ({ ...w.content, published: w.published, updatedAt: w.updated_at.toISOString() })),
-    trivia: trivia.rows.map((t) => ({ ...t.data, updatedAt: t.updated_at.toISOString() })),
+    weeks: weeks.rows.map((w) => ({ ...w.content, cohortId: w.cohort_id, published: w.published, updatedAt: w.updated_at.toISOString() })),
+    trivia: trivia.rows.map((t) => ({ ...t.data, cohortId: t.cohort_id, updatedAt: t.updated_at.toISOString() })),
     progress: prog,
     submissions: subs.rows.map(subView),
-    attempts: best.rows.map((a) => ({ userId: a.user_id, week: a.week, correct: a.correct, total: a.total, timeMs: a.time_ms, points: a.points, at: a.finished_at.toISOString() })),
+    attempts: best.rows.map(attemptView),
     attemptCounts: Object.fromEntries(counts.rows.map((r) => [`${r.user_id}:${r.week}`, r.n])),
     opportunities: opps.rows.map(oppView),
     savedOpportunities: savedMap,
-    spotlights: spots.rows.map((s) => ({ week: s.week, userId: s.user_id, title: s.title, reason: s.reason })),
-    emails: emails.rows.map((e) => ({ id: e.id, subject: e.subject, body: e.body, recipients: e.recipients, sentAt: e.sent_at.toISOString(), sent: e.sent, failed: e.failed })),
+    spotlights: spots.rows.map((s) => ({ cohortId: s.cohort_id, week: s.week, userId: s.user_id, title: s.title, reason: s.reason })),
+    emails: emails.rows.map((e) => ({ id: e.id, cohortId: e.cohort_id, subject: e.subject, body: e.body, recipients: e.recipients, sentAt: e.sent_at.toISOString(), sent: e.sent, failed: e.failed })),
     xp: Object.fromEntries(board.rows.map((b) => [b.id, b.xp])),
   });
 });
 
-/* ---------- Week content ---------- */
-admin.put("/admin/weeks/:week", async (c) => {
-  const week = Number(c.req.param("week"));
-  const body = await c.req.json();
-  const input = parse(weekContentSchema, { ...body, week });
-  const content = toWeekContent(input);
-  await q(
-    `insert into weeks (week, content, published, updated_at) values ($1, $2, $3, now())
-     on conflict (week) do update set content = excluded.content, published = excluded.published, updated_at = now()`,
-    [week, JSON.stringify(content), input.published ?? true],
-  );
-  return c.json({ ok: true });
+/* ---------- Cohorts ---------- */
+admin.post("/admin/cohorts", async (c) => {
+  const b = parse(z.object({ name: z.string().trim().min(2).max(60), startDate: date, enrolmentOpen: z.boolean().default(true), copyFrom: z.uuid().nullable().optional() }), await c.req.json());
+  const cohort = await tx(async (cx) => {
+    const r = await cx.query<CohortRow>("insert into cohorts (name, start_date, enrolment_open, code) values ($1, $2, $3, $4) returning *", [b.name, b.startDate, b.enrolmentOpen, code(b.name)]);
+    const created = r.rows[0];
+    if (b.copyFrom) {
+      const src = (await cx.query<CohortRow>("select * from cohorts where id = $1", [b.copyFrom])).rows[0];
+      if (!src) throw bad("The cohort to copy from wasn't found.", 404);
+      // Weeks come across as drafts; trivia windows move by the gap between start dates.
+      await cx.query(
+        `insert into weeks (cohort_id, week, content, published, updated_at)
+         select $1::uuid, week, jsonb_set(content, '{cohortId}', to_jsonb($1::uuid::text)), false, now() from weeks where cohort_id = $2`,
+        [created.id, src.id],
+      );
+      // Both dated: move trivia windows by the gap between start dates. Otherwise keep them as they were.
+      const shiftDays = src.start_date ? (new Date(b.startDate).getTime() - new Date(src.start_date).getTime()) / 86400000 : 0;
+      const rows = (await cx.query<{ week: number; data: Trivia }>("select week, data from trivia where cohort_id = $1", [src.id])).rows;
+      for (const t of rows) {
+        const shift = (iso: string) => new Date(new Date(iso).getTime() + shiftDays * 86400000).toISOString();
+        const data = { ...t.data, cohortId: created.id, opensAt: shift(t.data.opensAt), closesAt: shift(t.data.closesAt) };
+        await cx.query("insert into trivia (cohort_id, week, data, updated_at) values ($1, $2, $3, now())", [created.id, t.week, JSON.stringify(data)]);
+      }
+    }
+    return created;
+  });
+  return c.json({ cohort: cohortView(cohort) }, 201);
 });
-admin.patch("/admin/weeks/:week", async (c) => {
-  const { published } = parse(z.object({ published: z.boolean() }), await c.req.json());
-  const r = await q("update weeks set published = $2, updated_at = now() where week = $1", [Number(c.req.param("week")), published]);
-  if (!r.rowCount) throw bad("Week not found.", 404);
-  return c.json({ ok: true });
+
+admin.patch("/admin/cohorts/:id", async (c) => {
+  const id = c.req.param("id");
+  const b = parse(z.object({ name: z.string().trim().min(2).max(60).optional(), startDate: date.optional(), enrolmentOpen: z.boolean().optional(), archived: z.boolean().optional() }), await c.req.json());
+  const map = { name: "name", startDate: "start_date", enrolmentOpen: "enrolment_open", archived: "archived" } as const;
+  const fields = (Object.keys(map) as (keyof typeof map)[]).filter((k) => b[k] !== undefined);
+  if (!fields.length) throw bad("Nothing to update.");
+  const r = await q<CohortRow>(`update cohorts set ${fields.map((k, i) => `${map[k]} = $${i + 2}`).join(", ")} where id = $1 returning *`, [id, ...fields.map((k) => b[k])]);
+  if (!r.rows[0]) throw bad("Cohort not found.", 404);
+  return c.json({ cohort: cohortView(r.rows[0]) });
 });
-admin.delete("/admin/weeks/:week", async (c) => {
-  await q("delete from weeks where week = $1", [Number(c.req.param("week"))]);
+
+admin.patch("/admin/students/:id/cohort", async (c) => {
+  const { cohortId } = parse(z.object({ cohortId: z.uuid() }), await c.req.json());
+  const to = await cohortOr404(cohortId);
+  if (to.archived) throw bad("That cohort is archived.");
+  const r = await q("update users set cohort_id = $2 where id = $1 and role = 'student'", [c.req.param("id"), cohortId]);
+  if (!r.rowCount) throw bad("Student not found.", 404);
   return c.json({ ok: true });
 });
 
-/* ---------- Trivia ---------- */
-admin.put("/admin/trivia/:week", async (c) => {
-  const week = Number(c.req.param("week"));
-  const t = parse(triviaSchema, { ...(await c.req.json()), week });
-  if (new Date(t.closesAt) <= new Date(t.opensAt)) throw bad("closesAt must be after opensAt.");
-  const data = { ...t, questions: t.questions.map((qq, i) => ({ ...qq, id: `t${week}_${i + 1}` })) };
-  await q("insert into trivia (week, data, updated_at) values ($1, $2, now()) on conflict (week) do update set data = excluded.data, updated_at = now()", [week, JSON.stringify(data)]);
+/* ---------- Week content (per cohort) ---------- */
+admin.put("/admin/cohorts/:cid/weeks/:week", async (c) => {
+  const cid = c.req.param("cid"), week = Number(c.req.param("week"));
+  await cohortOr404(cid);
+  const input = parse(weekContentSchema, { ...(await c.req.json()), week });
+  await q(
+    `insert into weeks (cohort_id, week, content, published, updated_at) values ($1, $2, $3, $4, now())
+     on conflict (cohort_id, week) do update set content = excluded.content, published = excluded.published, updated_at = now()`,
+    [cid, week, JSON.stringify(toWeekContent(input, cid)), input.published ?? true],
+  );
   return c.json({ ok: true });
 });
-admin.delete("/admin/trivia/:week", async (c) => {
-  const week = Number(c.req.param("week"));
+admin.patch("/admin/cohorts/:cid/weeks/:week", async (c) => {
+  const { published } = parse(z.object({ published: z.boolean() }), await c.req.json());
+  const r = await q("update weeks set published = $3, updated_at = now() where cohort_id = $1 and week = $2", [c.req.param("cid"), Number(c.req.param("week")), published]);
+  if (!r.rowCount) throw bad("Week not found.", 404);
+  return c.json({ ok: true });
+});
+admin.delete("/admin/cohorts/:cid/weeks/:week", async (c) => {
+  await q("delete from weeks where cohort_id = $1 and week = $2", [c.req.param("cid"), Number(c.req.param("week"))]);
+  return c.json({ ok: true });
+});
+
+/* ---------- Trivia (per cohort) ---------- */
+admin.put("/admin/cohorts/:cid/trivia/:week", async (c) => {
+  const cid = c.req.param("cid"), week = Number(c.req.param("week"));
+  await cohortOr404(cid);
+  const t = parse(triviaSchema, { ...(await c.req.json()), week });
+  if (new Date(t.closesAt) <= new Date(t.opensAt)) throw bad("closesAt must be after opensAt.");
+  const data = { ...t, cohortId: cid, questions: t.questions.map((qq, i) => ({ ...qq, id: `t${week}_${i + 1}` })) };
+  await q("insert into trivia (cohort_id, week, data, updated_at) values ($1, $2, $3, now()) on conflict (cohort_id, week) do update set data = excluded.data, updated_at = now()", [cid, week, JSON.stringify(data)]);
+  return c.json({ ok: true });
+});
+admin.delete("/admin/cohorts/:cid/trivia/:week", async (c) => {
+  const cid = c.req.param("cid"), week = Number(c.req.param("week"));
   await tx(async (cx) => {
-    await cx.query("delete from trivia_attempts where week = $1", [week]);
-    await cx.query("delete from trivia where week = $1", [week]);
+    await cx.query("delete from trivia_attempts where cohort_id = $1 and week = $2", [cid, week]);
+    await cx.query("delete from trivia where cohort_id = $1 and week = $2", [cid, week]);
   });
   return c.json({ ok: true });
 });
@@ -130,23 +189,24 @@ admin.patch("/admin/submissions/:id", async (c) => {
   return c.json({ submission: subView(s) });
 });
 
-/* ---------- Opportunities ---------- */
+/* ---------- Opportunities (global, with an audience) ---------- */
 const oppSchema = z.object({
   title: z.string().trim().min(4).max(160), org: z.string().trim().min(1).max(120),
   type: z.enum(["Internship", "Hackathon", "Scholarship", "Event", "Course", "Job", "Competition"]),
-  location: z.string().trim().max(120).default("Remote"), deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  location: z.string().trim().max(120).default("Remote"), deadline: date.optional().nullable(),
   link: z.url().max(1000), description: z.string().trim().min(20).max(4000), tags: z.array(z.string().trim().max(40)).max(10).default([]), featured: z.boolean().default(false),
+  cohortIds: z.array(z.uuid()).max(50).default([]),
 });
 admin.post("/admin/opportunities", async (c) => {
   const o = parse(oppSchema, await c.req.json());
-  const r = await q("insert into opportunities (title, org, type, location, deadline, link, description, tags, featured) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *",
-    [o.title, o.org, o.type, o.location || "Remote", o.deadline ?? null, o.link, o.description, o.tags, o.featured]);
+  const r = await q("insert into opportunities (title, org, type, location, deadline, link, description, tags, featured, cohort_ids) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *",
+    [o.title, o.org, o.type, o.location || "Remote", o.deadline ?? null, o.link, o.description, o.tags, o.featured, o.cohortIds]);
   return c.json({ opportunity: oppView(r.rows[0]) }, 201);
 });
 admin.put("/admin/opportunities/:id", async (c) => {
   const o = parse(oppSchema, await c.req.json());
-  const r = await q("update opportunities set title=$2, org=$3, type=$4, location=$5, deadline=$6, link=$7, description=$8, tags=$9, featured=$10 where id = $1 returning *",
-    [c.req.param("id"), o.title, o.org, o.type, o.location || "Remote", o.deadline ?? null, o.link, o.description, o.tags, o.featured]);
+  const r = await q("update opportunities set title=$2, org=$3, type=$4, location=$5, deadline=$6, link=$7, description=$8, tags=$9, featured=$10, cohort_ids=$11 where id = $1 returning *",
+    [c.req.param("id"), o.title, o.org, o.type, o.location || "Remote", o.deadline ?? null, o.link, o.description, o.tags, o.featured, o.cohortIds]);
   if (!r.rows[0]) throw bad("Opportunity not found.", 404);
   return c.json({ opportunity: oppView(r.rows[0]) });
 });
@@ -155,40 +215,46 @@ admin.delete("/admin/opportunities/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-/* ---------- Spotlight ---------- */
-admin.put("/admin/spotlights", async (c) => {
+/* ---------- Spotlight (per cohort) ---------- */
+admin.put("/admin/cohorts/:cid/spotlights", async (c) => {
+  const cid = c.req.param("cid");
   const s = parse(z.object({ week: z.number().int().min(1).max(8), title: z.string().trim().min(3).max(80), userId: z.uuid(), reason: z.string().trim().min(10).max(400) }), await c.req.json());
-  await q("insert into spotlights (week, title, user_id, reason) values ($1,$2,$3,$4) on conflict (week, title) do update set user_id = excluded.user_id, reason = excluded.reason", [s.week, s.title, s.userId, s.reason]);
+  const member = await q("select 1 from users where id = $1 and cohort_id = $2", [s.userId, cid]);
+  if (!member.rowCount) throw bad("That student isn't in this cohort.");
+  await q("insert into spotlights (cohort_id, week, title, user_id, reason) values ($1,$2,$3,$4,$5) on conflict (cohort_id, week, title) do update set user_id = excluded.user_id, reason = excluded.reason", [cid, s.week, s.title, s.userId, s.reason]);
   return c.json({ ok: true });
 });
-admin.delete("/admin/spotlights", async (c) => {
-  await q("delete from spotlights where week = $1 and title = $2", [Number(c.req.query("week")), c.req.query("title") ?? ""]);
+admin.delete("/admin/cohorts/:cid/spotlights", async (c) => {
+  await q("delete from spotlights where cohort_id = $1 and week = $2 and title = $3", [c.req.param("cid"), Number(c.req.query("week")), c.req.query("title") ?? ""]);
   return c.json({ ok: true });
 });
 
 /* ---------- Personalised email (sent from the connected Gmail) ---------- */
 admin.post("/admin/emails", async (c) => {
-  const b = parse(z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(20000), recipients: z.array(z.uuid()).min(1).max(500) }), await c.req.json());
+  const b = parse(z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(20000), recipients: z.array(z.uuid()).min(1).max(500), cohortId: z.uuid().nullable().optional() }), await c.req.json());
   const [usersR, weeksR, progR, subsR] = await Promise.all([
     q<UserRow>("select * from users where id = any($1)", [b.recipients]),
-    q<{ week: number; content: WeekContent }>("select week, content from weeks where published"),
-    q<{ user_id: string; week: number; readings_done: number[]; videos_done: number[]; assessment_score: number | null }>("select * from progress where user_id = any($1)", [b.recipients]),
-    q<{ user_id: string; week: number }>("select user_id, week from submissions where user_id = any($1)", [b.recipients]),
+    q<{ cohort_id: string; week: number; content: WeekContent }>("select cohort_id, week, content from weeks where published"),
+    q<{ user_id: string; cohort_id: string; week: number; readings_done: number[]; videos_done: number[]; assessment_score: number | null }>("select * from progress where user_id = any($1)", [b.recipients]),
+    q<{ user_id: string; cohort_id: string; week: number }>("select user_id, cohort_id, week from submissions where user_id = any($1)", [b.recipients]),
   ]);
-  const progressOf = (uid: string) => progressFor(weeksR.rows, progR.rows.filter((p) => p.user_id === uid), subsR.rows.filter((s) => s.user_id === uid));
-  const users = usersR.rows;
+  const progressOf = (u: UserRow) => progressFor(
+    weeksR.rows.filter((w) => w.cohort_id === u.cohort_id),
+    progR.rows.filter((p) => p.user_id === u.id && p.cohort_id === u.cohort_id),
+    subsR.rows.filter((s) => s.user_id === u.id && s.cohort_id === u.cohort_id),
+  );
   const failed: { email: string; error: string }[] = [];
   let sent = 0;
   // Small batches in parallel over the pooled Gmail connection.
-  for (let i = 0; i < users.length; i += 3) {
-    await Promise.all(users.slice(i, i + 3).map(async (u) => {
-      const p = progressOf(u.id);
+  for (let i = 0; i < usersR.rows.length; i += 3) {
+    await Promise.all(usersR.rows.slice(i, i + 3).map(async (u) => {
+      const p = progressOf(u);
       const vars = { first_name: firstName(u.name), name: u.name, progress: p.pct, weeks_done: p.completedWeeks, department: u.department };
       try { await sendMail(u.email, fillTemplate(b.subject, vars), fillTemplate(b.body, vars)); sent++; }
       catch (e) { failed.push({ email: u.email, error: (e as Error).message.slice(0, 200) }); }
     }));
   }
-  const r = await q("insert into emails (subject, body, recipients, sent, failed, sent_by) values ($1,$2,$3,$4,$5,$6) returning id, sent_at", [b.subject, b.body, b.recipients, sent, JSON.stringify(failed), c.get("user").id]);
+  const r = await q("insert into emails (subject, body, recipients, sent, failed, sent_by, cohort_id) values ($1,$2,$3,$4,$5,$6,$7) returning id", [b.subject, b.body, b.recipients, sent, JSON.stringify(failed), c.get("user").id, b.cohortId ?? null]);
   return c.json({ id: r.rows[0].id, sent, failed });
 });
 
@@ -202,7 +268,8 @@ admin.post("/admin/admins", async (c) => {
     sendMail(u.email, "You're now an admin on the AI & Robotics Bloc portal", `Hi ${firstName(u.name)},\n\nYou've been given admin access to the AI & Robotics Bloc learning portal.`, { label: "Open the admin console", url: frontendUrl("/admin") }).catch(() => {});
     return c.json({ result: "promoted" });
   }
-  await q("insert into admin_invites (email) values ($1) on conflict do nothing", [email]);
+  const exists = await q("insert into admin_invites (email) values ($1) on conflict do nothing", [email]);
+  if (!exists.rowCount) throw bad("That email is already invited.", 409);
   sendMail(email, "You're invited to help run the AI & Robotics Bloc portal", "Hi,\n\nYou've been invited as an admin on the AI & Robotics Bloc learning portal. Create your account with this email address and you'll get admin access automatically.", { label: "Create your account", url: frontendUrl("/signup") }).catch(() => {});
   return c.json({ result: "invited" });
 });
@@ -219,7 +286,7 @@ admin.delete("/admin/invites/:email", async (c) => {
   return c.json({ ok: true });
 });
 
-/* ---------- Certificate ---------- */
+/* ---------- Certificate (global design; each certificate shows the student's cohort) ---------- */
 const img = z.string().max(1_500_000).refine((s) => /^data:image\/(png|webp|svg\+xml);base64,/.test(s) || /^https:\/\//.test(s), "Must be a PNG, WebP or SVG image").optional();
 admin.put("/admin/certificate", async (c) => {
   const s = parse(z.object({
