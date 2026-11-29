@@ -25,14 +25,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     else if (me.role !== "admin") router.replace("/app");
   }, [hydrated, me, router]);
 
-  if (!hydrated || !me || me.role !== "admin") {
-    return (
-      <div className="min-h-dvh lg:grid lg:grid-cols-[256px_1fr]" aria-busy="true" aria-label="Loading">
-        <aside className="hidden border-r border-line lg:block" />
-        <div className="space-y-6 p-4 sm:p-6 lg:p-10"><Skeleton className="h-9 w-56" /><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full rounded-2xl" /></div>
-      </div>
-    );
-  }
+  if (!hydrated || !me || me.role !== "admin") return <AdminSkeleton />;
 
   const pending = db.submissions.filter((s) => s.status === "pending").length;
   const NAV: { group: string; items: { href: string; label: string; icon: typeof Users; exact?: boolean; count?: number }[] }[] = [
@@ -116,6 +109,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </aside>
         </div>
       )}
+    </div>
+  );
+}
+
+export function AdminSkeleton() {
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[256px_1fr]" aria-busy="true" aria-label="Loading">
+      <aside className="hidden border-r border-line lg:block" />
+      <div className="space-y-6 p-4 sm:p-6 lg:p-10"><Skeleton className="h-9 w-56" /><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full rounded-2xl" /></div>
     </div>
   );
 }

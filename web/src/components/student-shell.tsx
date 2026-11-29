@@ -109,7 +109,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
 
 
 /** Mirrors the real shell + home layout so content fades in without a jump (DESIGN.md §10). */
-function ShellSkeleton() {
+export function ShellSkeleton() {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[96px_1fr]" aria-busy="true" aria-label="Loading">
       <aside className="hidden border-r border-line lg:block" />
