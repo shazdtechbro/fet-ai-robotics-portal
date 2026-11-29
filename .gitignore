@@ -6,3 +6,6 @@ node_modules/
 .claude/
 *.log
 .DS_Store
+api/dist/
+api/global-bundle.pem
+api/function.zip

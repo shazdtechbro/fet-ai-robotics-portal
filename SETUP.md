@@ -18,7 +18,7 @@ GitHub (push to main) ──► GitHub Actions ──► deploys the API to Lamb
 ```
 
 - **App Runner is not an option.** AWS stopped accepting new customers on 30 April 2026.
-- **Lambda function URLs** give a fixed HTTPS address (`https://<id>.lambda-url.eu-west-2.on.aws`). There's no server to manage, and the free usage (1M requests and 400,000 GB-seconds per month) covers a cohort comfortably.
+- **Lambda function URLs** give a fixed HTTPS address (`https://<id>.lambda-url.eu-north-1.on.aws`). There's no server to manage, and the free usage (1M requests and 400,000 GB-seconds per month) covers a cohort comfortably.
 - **RDS PostgreSQL on db.t4g.micro** is explicitly covered by the new-account Free plan.
 - **GitHub Actions with OIDC** means no AWS access keys exist anywhere. GitHub gets a short-lived permission that can only update this one function.
 
@@ -40,7 +40,7 @@ The code is at https://github.com/shazdtechbro/fet-ai-robotics-portal
 
 ## 2. AWS account basics (10 min)
 1. Sign in at https://console.aws.amazon.com
-2. **Region** (top-right dropdown): choose **Europe (London) eu-west-2**. Check you're in London before every step below.
+2. **Region** (top-right dropdown): choose **Europe (Stockholm) eu-north-1**. Check you are in Stockholm before every step below.
 3. **Account ID:** click your account name (top right) and copy the 12-digit **Account ID**. → *Send it to me; it isn't secret.*
 4. **Budgets:** search **Budgets** → you'll see your zero-spend budget, leave it → **Create budget** → *Use a template* → **Monthly cost budget** → name `fet-monthly` → amount **10** USD → your email → **Create budget**.
 5. **MFA on root:** account name (top right) → **Security credentials** → **Assign MFA device** → Authenticator app → follow the prompts.
@@ -76,7 +76,7 @@ The code is at https://github.com/shazdtechbro/fet-ai-robotics-portal
 11. **Create database**. Wait until Status = **Available**.
 12. Open `fet-portal-db` → **Connectivity & security** → click the **VPC security group** link (`fet-db-sg`) → **Inbound rules** tab → **Edit inbound rules** → on the PostgreSQL rule set Source = **Anywhere-IPv4** (`0.0.0.0/0`) → **Save rules**.
 
-**Send back:** the **Endpoint** (e.g. `fet-portal-db.abc123xyz.eu-west-2.rds.amazonaws.com`). Never the password.
+**Send back:** the **Endpoint** (e.g. `fet-portal-db.abc123xyz.eu-north-1.rds.amazonaws.com`). Never the password.
 
 ---
 
@@ -89,13 +89,13 @@ The code is at https://github.com/shazdtechbro/fet-ai-robotics-portal
 ---
 
 ## 5. Lambda: the API function (10 min; do it now, the code arrives later)
-1. Search **Lambda** (region London) → **Create function** → **Author from scratch**
+1. Search **Lambda** (region Stockholm) → **Create function** → **Author from scratch**
    - Function name: `fet-portal-api`
    - Runtime: **Node.js 22.x**
    - Architecture: **arm64**
    - Permissions: leave the default (*Create a new role with basic Lambda permissions*)
    - **Create function**
-2. **Configuration** tab → **General configuration** → **Edit** → Memory **512 MB**, Timeout **0 min 30 sec** → **Save**.
+2. **Configuration** tab → **General configuration** → **Edit** → Memory **512 MB**, Timeout **2 min 0 sec** (bulk emails take a while) → **Save**.
 3. **Configuration** → **Function URL** → **Create function URL** → Auth type: **NONE** → **leave "Configure CORS" unticked** (the code handles CORS) → **Save**. Copy the **Function URL**.
 4. **Configuration** → **Environment variables** → **Edit** → **Add environment variable** for each:
 
@@ -135,8 +135,8 @@ The code is at https://github.com/shazdtechbro/fet-ai-robotics-portal
   "Version": "2012-10-17",
   "Statement": [{
     "Effect": "Allow",
-    "Action": ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"],
-    "Resource": "arn:aws:lambda:eu-west-2:ACCOUNT_ID:function:fet-portal-api"
+    "Action": ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:PublishVersion"],
+    "Resource": "arn:aws:lambda:eu-north-1:ACCOUNT_ID:function:fet-portal-api"
   }]
 }
 ```
