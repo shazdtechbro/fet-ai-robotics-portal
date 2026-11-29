@@ -11,8 +11,8 @@ import type { Db, Opportunity, Spotlight, Submission, Trivia, TriviaAttempt, Use
 import { seedDb } from "./mock";
 import { toYoutubeId, type TriviaInput, type WeekContentInput } from "./schemas";
 
-const KEY = "fet-db-v1";
-const SESSION_KEY = "fet-session-v1";
+const KEY = "fet-db-v2";
+const SESSION_KEY = "fet-session-v2";
 
 interface State {
   db: Db;
