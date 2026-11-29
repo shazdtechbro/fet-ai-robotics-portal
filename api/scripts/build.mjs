@@ -2,6 +2,9 @@
 import { build } from "esbuild";
 import { copyFile, mkdir, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+
+execFileSync(process.execPath, ["scripts/gen-migrations.mjs"], { stdio: "inherit" });
 
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist");

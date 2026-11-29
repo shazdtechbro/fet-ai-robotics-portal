@@ -1,4 +1,8 @@
-name: Deploy API to AWS Lambda
+name: Build API (and deploy to AWS Lambda when enabled)
+
+# Every push that touches the API is checked and built into a ready-to-upload Lambda package.
+# Download it from this run's "Artifacts" section ("lambda-upload") and upload it in the Lambda console.
+# Automatic deploys switch on when the AWS_DEPLOY_ROLE_ARN secret exists (needs an AWS paid plan for OIDC).
 
 on:
   push:
@@ -7,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write   # OIDC: short-lived AWS credentials, no stored keys
+  id-token: write
   contents: read
 
 concurrency:
@@ -19,11 +23,13 @@ env:
   FUNCTION_NAME: fet-portal-api
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: api
+    env:
+      HAS_DEPLOY_ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,23 +50,32 @@ jobs:
       - name: Download the AWS RDS certificate bundle (TLS verification)
         run: curl -fsSL -o global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 
-      - name: Run database migrations
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: npx tsx scripts/migrate.ts
-
-      - name: Build and zip
+      - name: Build
         run: |
           node scripts/build.mjs
-          cd dist && zip -q -r ../function.zip . && cd ..
-          ls -la function.zip
+          test -f dist/global-bundle.pem
+          ls -la dist
+
+      # The downloaded artifact .zip is itself the Lambda package (index.mjs + certificate at the root).
+      - name: Upload the Lambda package
+        uses: actions/upload-artifact@v4
+        with:
+          name: lambda-upload
+          path: api/dist/
+          retention-days: 30
+
+      - name: Zip for deploy
+        if: env.HAS_DEPLOY_ROLE == 'true'
+        run: cd dist && zip -q -r ../function.zip . && cd ..
 
       - uses: aws-actions/configure-aws-credentials@v4
+        if: env.HAS_DEPLOY_ROLE == 'true'
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Deploy to Lambda
+        if: env.HAS_DEPLOY_ROLE == 'true'
         run: |
           aws lambda update-function-code --function-name "$FUNCTION_NAME" --zip-file fileb://function.zip --publish > /dev/null
           aws lambda wait function-updated --function-name "$FUNCTION_NAME"
