@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { nextPath } from "@/lib/next-path";
 import { ArrowRight, Eye, EyeOff, ShieldCheck, GraduationCap } from "lucide-react";
 import { AuthShell } from "@/components/auth-shell";
 import { Button, Field, Input, Sheet } from "@/components/ui";
@@ -10,8 +11,9 @@ import { toast } from "@/components/ui/toast";
 import { actions, isLive } from "@/lib/store";
 import { ADMIN_ID, DEMO_STUDENT_ID } from "@/lib/mock";
 
-export default function LoginPage() {
+function LoginInner() {
   const router = useRouter();
+  const next = useSearchParams().get("next");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
@@ -31,7 +33,7 @@ export default function LoginPage() {
       const u = await actions.login(email, password);
       if (!u) return setError("We couldn't find an account with that email.");
       toast(`Welcome back, ${u.name.split(" ")[0]}`);
-      router.push(u.role === "admin" ? "/admin" : "/app");
+      router.push(nextPath(next, u.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't log in. Try again.");
     } finally {
@@ -48,7 +50,7 @@ export default function LoginPage() {
 
   function demo(id: string) {
     actions.loginAs(id);
-    router.push(id === ADMIN_ID ? "/admin" : "/app");
+    router.push(nextPath(next, id === ADMIN_ID ? "admin" : "student"));
   }
 
   return (
@@ -102,4 +104,8 @@ export default function LoginPage() {
       </Sheet>
     </AuthShell>
   );
+}
+
+export default function LoginPage() {
+  return <Suspense><LoginInner /></Suspense>;
 }

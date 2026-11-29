@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useState } from "react";
 import { Download, Trash2 } from "lucide-react";
 import { Button, Chip, PageHeader, SectionTitle, Sheet } from "@/components/ui";
@@ -44,7 +45,7 @@ export default function ContentPage() {
 
   return (
     <div>
-      <PageHeader eyebrow={cohort?.name} title="Week content" sub="Upload each week's readings, videos, quiz and assignment as one JSON file. Students see it as soon as it's published." />
+      <PageHeader eyebrow={cohort?.name} title="Week content" sub="Upload each week's readings, videos, quiz and assignment as one JSON file. Students see it as soon as it's published." action={<Link href="/admin/guide" className="text-sm font-medium text-primary">Content guide and AI prompt</Link>} />
 
       <div className="no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Week">
         {JOURNEY.map((j) => {

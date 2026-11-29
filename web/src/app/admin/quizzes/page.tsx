@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Download, Plus, Trash2, X } from "lucide-react";
 import { Button, Field, Input, PageHeader, SectionTitle, Segmented, Sheet, Textarea } from "@/components/ui";
@@ -80,7 +81,7 @@ export default function QuizzesPage() {
 
   return (
     <div>
-      <PageHeader eyebrow={cohort?.name} title="Trivia & quizzes" sub="Build each week's timed trivia round your way: timing, attempts, shuffling, scoring and questions." />
+      <PageHeader eyebrow={cohort?.name} title="Trivia & quizzes" sub="Build each week's timed trivia round your way: timing, attempts, shuffling, scoring and questions." action={<Link href="/admin/guide" className="text-sm font-medium text-primary">AI prompt for trivia</Link>} />
 
       <div className="no-scrollbar -mx-4 mb-8 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Week">
         {JOURNEY.map((j) => {

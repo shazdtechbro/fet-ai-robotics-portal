@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Check, ExternalLink, X } from "lucide-react";
-import { Art, Button, Empty, Field, Input, Progress, Tabs, Textarea } from "@/components/ui";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Lock, X } from "lucide-react";
+import { Art, Button, Empty, Field, Input, Progress, Textarea } from "@/components/ui";
 import { Markdown } from "@/components/markdown";
 import { VideoPlayer } from "@/components/video-player";
 import { toast } from "@/components/ui/toast";
@@ -15,7 +15,25 @@ import { ART, ASSIGNMENT_LABEL, WEEK_BADGE } from "@/lib/assets";
 import { cn, fmtDate, fmtDateTime } from "@/lib/utils";
 import type { WeekContent } from "@/lib/types";
 
-type Tab = "learn" | "check" | "task";
+type Step = "read" | "watch" | "check" | "task";
+
+/** The order students work through every week. */
+function useWeekPath(w: WeekContent, userId: string) {
+  const db = useDb();
+  const p = db.progress[userId]?.[w.week];
+  const sub = db.submissions.find((s) => s.userId === userId && s.week === w.week);
+  const readDone = w.readings.every((_, i) => p?.readingsDone.includes(i));
+  const watchDone = w.videos.every((_, i) => p?.videosDone.includes(i));
+  const quizDone = !w.assessment.length || (p?.assessmentScore ?? -1) >= 50;
+  const taskDone = !w.assignment || !!sub;
+  const steps: { id: Step; label: string; sub: string; done: boolean; locked: boolean; lockReason?: string }[] = [];
+  if (w.readings.length) steps.push({ id: "read", label: "Read", sub: `${w.readings.length} reading${w.readings.length === 1 ? "" : "s"}`, done: readDone, locked: false });
+  if (w.videos.length) steps.push({ id: "watch", label: "Watch", sub: `${w.videos.length} video${w.videos.length === 1 ? "" : "s"}`, done: watchDone, locked: false });
+  if (w.assessment.length) steps.push({ id: "check", label: "Quiz", sub: `${w.assessment.length} questions`, done: quizDone, locked: !(readDone && watchDone), lockReason: "Finish the readings and videos first. The quiz checks what you learned there." });
+  if (w.assignment) steps.push({ id: "task", label: "Assignment", sub: `Due ${fmtDate(w.assignment.dueDate)}`, done: taskDone, locked: !(readDone && watchDone && quizDone), lockReason: w.assessment.length ? "Pass the quiz (50% or more) to unlock the assignment." : "Finish the readings and videos first." });
+  const next = steps.find((s) => !s.done && !s.locked) ?? steps.find((s) => !s.done) ?? steps.at(-1);
+  return { steps, next, p };
+}
 
 export default function WeekPage() {
   const { week } = useParams<{ week: string }>();
@@ -23,18 +41,27 @@ export default function WeekPage() {
   const db = useDb();
   const me = useMe()!;
   const w = db.weeks.find((x) => x.week === n && x.published);
-  const [tab, setTab] = useState<Tab>("learn");
+  const [picked, setPicked] = useState<Step | null>(null);
 
   if (!w) {
     return <Empty art={ART.emptyNothing} title="This week isn't open yet" body="Check back when the curriculum is released." action={<Link href="/app/weeks" className="font-medium text-primary">Back to all weeks</Link>} />;
   }
-  const c = weekCompletion(db, me.id, w);
+  return <WeekView w={w} userId={me.id} picked={picked} setPicked={setPicked} />;
+}
+
+function WeekView({ w, userId, picked, setPicked }: { w: WeekContent; userId: string; picked: Step | null; setPicked: (s: Step) => void }) {
+  const db = useDb();
+  const c = weekCompletion(db, userId, w);
+  const { steps, next } = useWeekPath(w, userId);
+  const current = steps.find((s) => s.id === picked) ?? next;
+  const go = (id: Step) => { setPicked(id); window.scrollTo({ top: document.getElementById("week-path")?.offsetTop ? document.getElementById("week-path")!.offsetTop - 72 : 0, behavior: "smooth" }); };
+  const after = (id: Step) => { const i = steps.findIndex((s) => s.id === id); return steps[i + 1]; };
 
   return (
     <div>
-      <Link href="/app/weeks" className="-ml-2 mb-4 inline-flex h-10 items-center gap-1 rounded-full px-2 text-sm font-medium text-ink-2 hover:bg-black/[0.05]"><ArrowLeft className="size-4" /> All weeks</Link>
+      <Link href="/app/weeks" className="-ml-2 mb-4 inline-flex h-10 items-center gap-1 rounded-full px-2 text-sm font-medium text-ink-2 hover:bg-black/[0.04]"><ArrowLeft className="size-4" /> All weeks</Link>
 
-      <header className="flex items-start gap-5">
+      <header className="flex items-start gap-6">
         <div className="min-w-0 flex-1">
           <div className="text-sm text-primary">Week {w.week} · {w.theme}</div>
           <h1 className="mt-1 font-display text-headline font-normal lg:text-headline-lg">{w.title}</h1>
@@ -49,69 +76,98 @@ export default function WeekPage() {
 
       {w.objectives.length > 0 && (
         <section className="mt-8">
-          <h2 className="text-sm font-medium text-muted">By the end of this week you can</h2>
+          <h2 className="text-sm font-medium text-ink-2">By the end of this week you can</h2>
           <ul className="mt-2 space-y-2">
             {w.objectives.map((o) => (
-              <li key={o} className="flex gap-3 text-base"><Check className="mt-1 size-4 shrink-0 text-primary" strokeWidth={2.5} />{o}</li>
+              <li key={o} className="flex gap-3"><Check className="mt-1 size-4 shrink-0 text-primary" strokeWidth={2.5} />{o}</li>
             ))}
           </ul>
         </section>
       )}
 
-      <Tabs
-        className="sticky top-16 z-20 -mx-4 mt-8 bg-canvas px-1 sm:mx-0 sm:px-0"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "learn", label: "Learn" },
-          ...(w.assessment.length ? [{ value: "check" as Tab, label: "Check" }] : []),
-          ...(w.assignment ? [{ value: "task" as Tab, label: "Assignment" }] : []),
-        ]}
-      />
+      {/* The week's path: read, watch, quiz, assignment */}
+      <nav id="week-path" aria-label="This week's steps" className="sticky top-16 z-20 -mx-4 mt-8 border-b border-line bg-canvas px-4 py-3 sm:mx-0 sm:px-0">
+        <ol className="no-scrollbar flex gap-2 overflow-x-auto">
+          {steps.map((s, i) => {
+            const on = current?.id === s.id;
+            return (
+              <li key={s.id} className="shrink-0">
+                <button
+                  onClick={() => go(s.id)}
+                  aria-current={on ? "step" : undefined}
+                  className={cn("flex h-12 items-center gap-3 rounded-full border pl-2 pr-4 text-left transition-colors", on ? "border-primary bg-primary-soft text-on-primary-soft" : "border-outline hover:bg-black/[0.04]")}
+                >
+                  <span className={cn("grid size-7 place-items-center rounded-full text-xs font-medium", s.done ? "bg-primary text-white" : on ? "border-2 border-primary text-primary" : "border border-outline text-ink-2")}>
+                    {s.done ? <Check className="size-3" strokeWidth={3} /> : s.locked ? <Lock className="size-3" /> : i + 1}
+                  </span>
+                  <span className="leading-tight">
+                    <span className="block text-sm font-medium">{s.label}</span>
+                    <span className="block text-xs text-ink-2">{s.done ? "Done" : s.sub}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+      <p className="mt-3 text-sm text-ink-2">Work through the steps in order. Your progress saves automatically, so you can stop and pick up where you left off.</p>
 
       <div className="pt-8">
-        {tab === "learn" && <LearnTab w={w} userId={me.id} />}
-        {tab === "check" && <CheckTab w={w} userId={me.id} best={c.progress?.assessmentScore} />}
-        {tab === "task" && w.assignment && <TaskTab w={w} userId={me.id} />}
+        {current && current.locked ? (
+          <div className="max-w-xl rounded-2xl bg-container p-6">
+            <div className="flex items-center gap-2 font-medium"><Lock className="size-4" /> {current.label} is locked</div>
+            <p className="mt-2 text-ink-2">{current.lockReason}</p>
+            {next && next.id !== current.id && <Button className="mt-4" onClick={() => go(next.id)}>Go to {next.label.toLowerCase()} <ArrowRight className="size-4" /></Button>}
+          </div>
+        ) : (
+          <>
+            {current?.id === "read" && <ReadStep w={w} userId={userId} />}
+            {current?.id === "watch" && <WatchStep w={w} userId={userId} />}
+            {current?.id === "check" && <CheckTab w={w} userId={userId} best={c.progress?.assessmentScore} />}
+            {current?.id === "task" && w.assignment && <TaskTab w={w} userId={userId} />}
+            {current && current.done && after(current.id) && (
+              <div className="mt-12 flex flex-wrap items-center gap-4 border-t border-line pt-6">
+                <span className="text-ink-2">Nice work. Next up: {after(current.id)!.label.toLowerCase()}.</span>
+                <Button onClick={() => go(after(current.id)!.id)}>Continue to {after(current.id)!.label.toLowerCase()} <ArrowRight className="size-4" /></Button>
+              </div>
+            )}
+            {c.complete && current && !after(current.id) && (
+              <div className="mt-12 border-t border-line pt-6 text-ink-2">You&apos;ve finished week {w.week}. <Link href="/app/weeks" className="font-medium text-primary">See all weeks</Link></div>
+            )}
+          </>
+        )}
       </div>
+
+      {w.resources.length > 0 && (
+        <section className="mt-16">
+          <h2 className="font-display text-title-lg font-medium">Want to go further?</h2>
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {w.resources.map((r) => (
+              <li key={r.url}>
+                <a href={r.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between gap-4 py-4 hover:text-primary">
+                  <span className="font-medium">{r.label}</span>
+                  <ExternalLink className="size-4 shrink-0 text-ink-2" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
 
-function LearnTab({ w, userId }: { w: WeekContent; userId: string }) {
+function ReadStep({ w, userId }: { w: WeekContent; userId: string }) {
   const db = useDb();
   const p = db.progress[userId]?.[w.week];
   return (
-    <div className="space-y-14">
-      {w.videos.length > 0 && (
-        <section>
-          <h2 className="font-display text-title-lg font-medium">Watch</h2>
-          <div className="mt-4 space-y-10">
-            {w.videos.map((v, i) => (
-              <VideoPlayer
-                key={i}
-                youtubeId={v.youtubeId}
-                title={v.title}
-                duration={v.duration}
-                description={v.description}
-                watched={p?.videosDone.includes(i)}
-                onEnded={() => {
-                  if (!p?.videosDone.includes(i)) {
-                    actions.markVideo(userId, w.week, i).catch(() => {});
-                    toast(`Video watched · +${XP.video} XP`);
-                  }
-                }}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
+    <div className="space-y-16">
+      <p className="text-ink-2">Start here. Read each piece, then tap <span className="font-medium text-ink">Mark as read</span>. The videos come next.</p>
       {w.readings.map((r, i) => {
         const done = p?.readingsDone.includes(i);
         return (
           <article key={i} className="max-w-[68ch]">
-            <div className="text-sm text-muted">Reading · {r.minutes} min</div>
+            <div className="text-sm text-ink-2">Reading {i + 1} of {w.readings.length} · {r.minutes} min</div>
             <h2 className="mt-1 font-display text-title-lg font-medium">{r.title}</h2>
             <div className="mt-2"><Markdown source={r.body} /></div>
             <div className="mt-6">
@@ -126,22 +182,32 @@ function LearnTab({ w, userId }: { w: WeekContent; userId: string }) {
           </article>
         );
       })}
+    </div>
+  );
+}
 
-      {w.resources.length > 0 && (
-        <section>
-          <h2 className="font-display text-title-lg font-medium">Further resources</h2>
-          <ul className="mt-3 divide-y divide-line border-y border-line">
-            {w.resources.map((r) => (
-              <li key={r.url}>
-                <a href={r.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between gap-4 py-4 hover:text-primary">
-                  <span className="font-medium">{r.label}</span>
-                  <ExternalLink className="size-4 shrink-0 text-muted" />
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+function WatchStep({ w, userId }: { w: WeekContent; userId: string }) {
+  const db = useDb();
+  const p = db.progress[userId]?.[w.week];
+  return (
+    <div className="space-y-10">
+      <p className="text-ink-2">Now see it in action. Videos play right here; one is marked watched when it ends, or tap <span className="font-medium text-ink">Mark watched</span>. The quiz comes next.</p>
+      {w.videos.map((v, i) => (
+        <VideoPlayer
+          key={i}
+          youtubeId={v.youtubeId}
+          title={v.title}
+          duration={v.duration}
+          description={v.description}
+          watched={p?.videosDone.includes(i)}
+          onEnded={() => {
+            if (!p?.videosDone.includes(i)) {
+              actions.markVideo(userId, w.week, i).catch(() => {});
+              toast(`Video watched · +${XP.video} XP`);
+            }
+          }}
+        />
+      ))}
     </div>
   );
 }

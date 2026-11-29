@@ -6,7 +6,9 @@ import { useEffect, type ReactNode } from "react";
 import { Home, BookOpen, Timer, Trophy, Briefcase, LogOut, ShieldCheck } from "lucide-react";
 import { Logo, Mark } from "@/components/brand";
 import { Avatar, Skeleton } from "@/components/ui";
-import { actions, useDb, useHydrated, useMe } from "@/lib/store";
+import { actions, isLive, useDb, useHydrated, useMe } from "@/lib/store";
+import { DEMO_STUDENT_ID } from "@/lib/mock";
+import { loginFor } from "@/lib/next-path";
 import { userXp } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +28,9 @@ export function StudentShell({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    if (hydrated && !me) router.replace("/login");
+    if (!hydrated || me) return;
+    if (!isLive) actions.loginAs(DEMO_STUDENT_ID); // preview mode: shared links open the page itself
+    else router.replace(loginFor(window.location.pathname + window.location.search));
   }, [hydrated, me, router]);
 
   if (!hydrated || !me) return <ShellSkeleton />;

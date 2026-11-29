@@ -17,9 +17,10 @@ import { seedDb } from "./mock";
 import { toYoutubeId, type TriviaInput, type WeekContentInput } from "./schemas";
 import { ApiError, LIVE, api, token } from "./api";
 import { localSession, type AnswerResult, type ServedQuestion, type TriviaSession } from "./trivia";
+import type { CheckinSettings } from "./checkin-email";
 import { toast } from "@/components/ui/toast";
 
-const KEY = "fet-db-v6";
+const KEY = "fet-db-v8";
 const ADMIN_COHORT_KEY = "fet-admin-cohort";
 const SESSION_KEY = "fet-session-v4";
 
@@ -352,6 +353,32 @@ export const actions = {
     updateDb((db) => ({ ...db, emails: [{ id: uid("e"), cohortId: c, subject, body, recipients, sentAt: now() }, ...db.emails] }));
     return { sent: recipients.length, failed: [] };
   },
+  /* ---------- automated emails ---------- */
+  async setWeeklyEmails(enabled: boolean) {
+    if (LIVE) { await liveWrite(api("PUT", "/admin/weekly-emails", { enabled })); return; }
+    updateDb((db) => ({ ...db, weeklyEmails: { enabled } }));
+  },
+  async sendWeeklyNow(): Promise<{ sent: number; failed: number }> {
+    const c = ctxCohort();
+    if (LIVE) return liveWrite(api<{ sent: number; failed: number }>("POST", "/admin/weekly-emails/send", { cohortId: c }));
+    load();
+    const students = state.db.users.filter((u) => u.role === "student" && u.cohortId === c).map((u) => u.id);
+    updateDb((db) => ({ ...db, emails: [{ id: uid("e"), cohortId: c, subject: "Weekly email", body: "(weekly email, personalised per student)", recipients: students, sentAt: now(), sent: students.length, kind: "weekly" }, ...db.emails] }));
+    return { sent: students.length, failed: 0 };
+  },
+  async saveCheckins(s: CheckinSettings) {
+    if (LIVE) { await liveWrite(api("PUT", "/admin/checkins", s)); return; }
+    updateDb((db) => ({ ...db, checkins: s }));
+  },
+  async sendCheckinNow(): Promise<{ sent: number; failed: number }> {
+    const c = ctxCohort();
+    if (LIVE) return liveWrite(api<{ sent: number; failed: number }>("POST", "/admin/checkins/send", { cohortId: c }));
+    load();
+    const students = state.db.users.filter((u) => u.role === "student" && u.cohortId === c).map((u) => u.id);
+    updateDb((db) => ({ ...db, emails: [{ id: uid("e"), cohortId: c, subject: "Check-in (preview mode, not actually sent)", body: "(personalised per student)", recipients: students, sentAt: now(), sent: students.length, kind: "checkin" }, ...db.emails] }));
+    return { sent: students.length, failed: 0 };
+  },
+
   /* ---------- cohorts ---------- */
   setAdminCohort(id: string) {
     try { localStorage.setItem(ADMIN_COHORT_KEY, id); } catch { /* ignore */ }

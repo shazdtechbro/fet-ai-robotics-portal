@@ -52,3 +52,20 @@ console.log("weeks copied to C2 as drafts:", copied, "| open cohorts:", open, "|
 const expectA = 10 + 15 + 50 + 50 + 8 * 5 + Math.round(845 / 10) + 10; // 2 readings(10 each) + video + quiz + submission + review + best trivia
 console.log("student A XP =", xpAll.find((r) => r.id === a)?.xp, "expected", expectA, xpAll.find((r) => r.id === a)?.xp === expectA ? "OK" : "MISMATCH");
 console.log("student C (cohort 2, no activity) XP =", xpAll.find((r) => r.id === c)?.xp);
+
+// 4) Weekly email job SQL: active cohorts and their current week; logging a weekly send
+const active = (await db.query<{ name: string; week_now: number }>(
+  `select *, (floor((current_date - start_date) / 7) + 1)::int as week_now from cohorts
+   where not archived and start_date is not null and start_date <= current_date and current_date < start_date + weeks * 7`)).rows;
+console.log("active cohorts for weekly email:", active.map((r) => `${r.name} (week ${r.week_now})`).join(", "), active.some((r) => r.name === "Cohort 1" && r.week_now === 2) ? "OK" : "UNEXPECTED");
+await db.query("insert into emails (subject, body, recipients, sent, failed, cohort_id, kind, week) values ('Week 2', 'x', $1, 2, '[]', $2, 'weekly', 2)", [[a, b], C1]);
+const dup = (await db.query("select 1 from emails where kind = 'weekly' and cohort_id = $1 and week = $2", [C1, 2])).rows.length;
+const enabled = (await db.query<{ value: { enabled: boolean } }>("select value from settings where key = 'weekly_emails'")).rows[0]?.value.enabled;
+console.log("duplicate-send guard finds the log:", dup === 1 ? "OK" : "UNEXPECTED", "| weekly emails enabled by default:", enabled);
+
+// 5) Check-in job SQL and logging
+const ck = (await db.query<{ name: string; days_in: number }>(
+  `select *, (current_date - start_date)::int as days_in from cohorts where not archived and start_date is not null and start_date <= current_date and current_date < start_date + weeks * 7`)).rows;
+await db.query("insert into emails (subject, body, recipients, sent, failed, cohort_id, kind, week, sent_on) values ('Hi', 'x', $1, 1, '[]', $2, 'checkin', 2, current_date)", [[a], C1]);
+const today = (await db.query("select 1 from emails where kind = 'checkin' and cohort_id = $1 and sent_on = current_date", [C1])).rows.length;
+console.log("check-in: days into Cohort 1 =", ck.find((r) => r.name === "Cohort 1")?.days_in, "| once-per-day guard:", today === 1 ? "OK" : "UNEXPECTED");

@@ -7,6 +7,8 @@ import { triviaSchema, weekContentSchema } from "../schemas.js";
 import { bad, fillTemplate, firstName, parse } from "../util.js";
 import { attemptView, cohortView, oppView, subView, toWeekContent, userView, type AttemptRow, type CohortRow, type UserRow } from "../views.js";
 import { BEST_ATTEMPTS_SQL, XP_SQL, certificateSettings } from "./student.js";
+import { runWeeklyDigest, weeklyEnabled } from "../jobs/weekly.js";
+import { checkinSettings, runCheckins } from "../jobs/checkins.js";
 import type { Trivia, WeekContent } from "../types.js";
 
 /** Same rules as the frontend's weekCompletion/overallProgress (web/src/lib/stats.ts). */
@@ -63,6 +65,7 @@ admin.get("/admin/bootstrap", async (c) => {
     q<{ id: string; xp: number }>(XP_SQL, [null]),
     certificateSettings(),
   ]);
+  const [weekly, checkins] = await Promise.all([weeklyEnabled(), checkinSettings()]);
   // Progress is keyed by user for their *current* cohort (old cohorts' records stay in the database).
   const prog: Record<string, Record<number, unknown>> = {};
   for (const p of progress.rows) (prog[p.user_id] ??= {})[p.week] = { readingsDone: p.readings_done, videosDone: p.videos_done, assessmentScore: p.assessment_score ?? undefined, assessmentAt: p.assessment_at?.toISOString() };
@@ -82,7 +85,9 @@ admin.get("/admin/bootstrap", async (c) => {
     opportunities: opps.rows.map(oppView),
     savedOpportunities: savedMap,
     spotlights: spots.rows.map((s) => ({ cohortId: s.cohort_id, week: s.week, userId: s.user_id, title: s.title, reason: s.reason })),
-    emails: emails.rows.map((e) => ({ id: e.id, cohortId: e.cohort_id, subject: e.subject, body: e.body, recipients: e.recipients, sentAt: e.sent_at.toISOString(), sent: e.sent, failed: e.failed })),
+    emails: emails.rows.map((e) => ({ id: e.id, cohortId: e.cohort_id, subject: e.subject, body: e.body, recipients: e.recipients, sentAt: e.sent_at.toISOString(), sent: e.sent, failed: e.failed, kind: e.kind, week: e.week ?? undefined })),
+    weeklyEmails: { enabled: weekly },
+    checkins,
     xp: Object.fromEntries(board.rows.map((b) => [b.id, b.xp])),
   });
 });
@@ -256,6 +261,41 @@ admin.post("/admin/emails", async (c) => {
   }
   const r = await q("insert into emails (subject, body, recipients, sent, failed, sent_by, cohort_id) values ($1,$2,$3,$4,$5,$6,$7) returning id", [b.subject, b.body, b.recipients, sent, JSON.stringify(failed), c.get("user").id, b.cohortId ?? null]);
   return c.json({ id: r.rows[0].id, sent, failed });
+});
+
+/* ---------- Weekly emails ---------- */
+admin.put("/admin/weekly-emails", async (c) => {
+  const { enabled } = parse(z.object({ enabled: z.boolean() }), await c.req.json());
+  await q("insert into settings (key, value) values ('weekly_emails', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify({ enabled })]);
+  return c.json({ enabled });
+});
+/** Send this week's email to one cohort now (even if already sent this week). */
+admin.post("/admin/weekly-emails/send", async (c) => {
+  const { cohortId } = parse(z.object({ cohortId: z.uuid() }), await c.req.json());
+  const r = await runWeeklyDigest({ cohortId, force: true, sentBy: c.get("user").id });
+  if (!r.results.length) throw bad("That cohort isn't running right now, so there's no current week to email about.");
+  return c.json(r.results[0]);
+});
+
+/* ---------- Check-in emails ---------- */
+admin.put("/admin/checkins", async (c) => {
+  const s = parse(z.object({
+    enabled: z.boolean(),
+    intervalDays: z.number().int().min(1).max(7),
+    senderName: z.string().trim().min(1).max(60),
+    senderTitle: z.string().trim().max(120),
+    messages: z.array(z.object({ id: z.string().max(40), audience: z.enum(["not_started", "behind", "on_track", "caught_up"]), subject: z.string().trim().min(3).max(160), body: z.string().trim().min(20).max(5000) })).min(1).max(24),
+  }), await c.req.json());
+  await q("insert into settings (key, value) values ('checkins', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify(s)]);
+  return c.json(s);
+});
+/** Send a check-in to one cohort now (uses the next message in rotation). */
+admin.post("/admin/checkins/send", async (c) => {
+  const { cohortId } = parse(z.object({ cohortId: z.uuid() }), await c.req.json());
+  const r = await runCheckins({ cohortId, force: true, sentBy: c.get("user").id });
+  if (!r.results.length) throw bad("That cohort isn't running right now.");
+  if ("skipped" in r.results[0] && r.results[0].skipped) throw bad(`Not sent: ${r.results[0].skipped}.`);
+  return c.json(r.results[0]);
 });
 
 /* ---------- Admins ---------- */

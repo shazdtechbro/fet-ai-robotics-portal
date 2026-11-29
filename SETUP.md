@@ -164,6 +164,29 @@ The code is at https://github.com/shazdtechbro/fet-ai-robotics-portal
 
 ---
 
+## 8. Automatic emails: one daily schedule (5 min, after the API is deployed)
+This makes Lambda run once every morning. **Mondays** send the weekly email; on **other days** check-ins go out on the interval you set in **Admin → Automated emails** (every 2 days by default). Messages, timing and on/off are all controlled from the admin. Nothing here needs changing later.
+
+1. AWS search bar: type `EventBridge` → open **Amazon EventBridge**. Check the region is **Stockholm (eu-north-1)**.
+2. Left menu: **Scheduler → Schedules** → **Create schedule**.
+3. **Schedule name:** `fet-portal-daily`
+4. **Schedule pattern:** choose **Recurring schedule** → **Cron-based schedule**, then fill in:
+   - Minutes `0` · Hours `8` · Day of month `*` · Month `*` · Day of the week `?` · Year `*`
+   - **Time zone:** `Africa/Lagos`
+   - **Flexible time window:** `Off`
+5. **Next**. Target: **AWS Lambda** → **Invoke** → Lambda function: `fet-portal-api`.
+6. **Payload** box: paste exactly
+```json
+{"job":"daily"}
+```
+7. **Next**. Permissions: **Create new role for this schedule**. Leave retry settings as they are → **Next** → **Create schedule**.
+
+**Test it now (optional):** Lambda → `fet-portal-api` → **Test** tab → Event JSON `{"job":"daily"}` → **Test**. The log shows how many emails went to each cohort (or why it skipped, e.g. "not a check-in day").
+
+Send back: "schedule done".
+
+---
+
 ## Assets and info I still need
 1. **WhatsApp group invite link**
 2. Official **FET or bloc logo** (SVG/PNG), if one exists

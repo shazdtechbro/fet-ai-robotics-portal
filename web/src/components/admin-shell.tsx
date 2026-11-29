@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { LayoutDashboard, Users, Mail, BookOpen, Timer, Inbox, Briefcase, Star, Award, ShieldCheck, Menu, X, LogOut, GraduationCap, CalendarRange } from "lucide-react";
+import { LayoutDashboard, Users, Mail, BookOpen, Timer, Inbox, Briefcase, Star, Award, ShieldCheck, Menu, X, LogOut, GraduationCap, CalendarRange, FileCode, Clock } from "lucide-react";
 import { CohortSwitcher } from "@/components/cohort-switcher";
 import { Logo } from "@/components/brand";
 import { Avatar, Skeleton } from "@/components/ui";
-import { actions, useDb, useHydrated, useMe } from "@/lib/store";
+import { actions, isLive, useDb, useHydrated, useMe } from "@/lib/store";
+import { ADMIN_ID } from "@/lib/mock";
+import { loginFor } from "@/lib/next-path";
 import { cn } from "@/lib/utils";
 
 export function AdminShell({ children }: { children: ReactNode }) {
@@ -22,8 +24,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    if (!me) router.replace("/login");
-    else if (me.role !== "admin") router.replace("/app");
+    if (me?.role === "admin") return;
+    if (!isLive) actions.loginAs(ADMIN_ID); // preview mode: shared admin links open the console itself
+    else if (!me) router.replace(loginFor(window.location.pathname + window.location.search));
+    else router.replace("/app");
   }, [hydrated, me, router]);
 
   if (!hydrated || !me || me.role !== "admin") return <AdminSkeleton />;
@@ -34,9 +38,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
     { group: "People", items: [
       { href: "/admin/students", label: "Students", icon: Users },
       { href: "/admin/email", label: "Email", icon: Mail },
+      { href: "/admin/automations", label: "Automated emails", icon: Clock },
       { href: "/admin/spotlight", label: "Spotlight", icon: Star },
     ] },
     { group: "Learning", items: [
+      { href: "/admin/guide", label: "Content guide", icon: FileCode },
       { href: "/admin/content", label: "Week content", icon: BookOpen },
       { href: "/admin/quizzes", label: "Trivia & quizzes", icon: Timer },
       { href: "/admin/submissions", label: "Submissions", icon: Inbox, count: pending },

@@ -1,3 +1,4 @@
+import { DEFAULT_CHECKINS } from "./checkin-email";
 import type { CertificateSettings, Cohort, Db, Opportunity, Question, Submission, TriviaAttempt, TriviaSettings, User, WeekContent, WeekProgress } from "./types";
 
 export const PROGRAM = {
@@ -276,5 +277,7 @@ export function seedDb(): Db {
     spotlights: [{ cohortId: COHORT_1, week: 1, userId: "u_3", title: "AI Lead of the Week", reason: "Top trivia score and the clearest Week 1 explanation." }],
     emails: [],
     savedOpportunities: { [DEMO_STUDENT_ID]: ["o3"] },
+    weeklyEmails: { enabled: true },
+    checkins: DEFAULT_CHECKINS,
   };
 }
