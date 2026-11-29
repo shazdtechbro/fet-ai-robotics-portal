@@ -25,6 +25,7 @@ function SignupInner() {
   const [cohorts, setCohorts] = useState<PublicCohort[] | null>(null);
   const [cohortId, setCohortId] = useState<string>("");
   const [busy, setBusy] = useState(false);
+  const [adminSetup, setAdminSetup] = useState(false); // bloc admins can sign up before any cohort exists
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
   useEffect(() => {
@@ -41,12 +42,12 @@ function SignupInner() {
 
   const chosen = cohorts?.find((c) => c.id === cohortId);
   const invited = cohorts?.find((c) => c.invited);
-  const closed = cohorts !== null && cohorts.length === 0;
+  const closed = cohorts !== null && cohorts.length === 0 && !adminSetup;
 
   async function next() {
     const e: Record<string, string> = {};
     if (step === 0) {
-      if (!cohortId) e.cohort = "Choose the cohort you're joining.";
+      if (!cohortId && !adminSetup) e.cohort = "Choose the cohort you're joining.";
       if (f.name.trim().split(/\s+/).length < 2) e.name = "Enter your first and last name.";
       if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = "Enter a valid email.";
       if (f.password.length < 8) e.password = "Use at least 8 characters.";
@@ -61,7 +62,7 @@ function SignupInner() {
     if (step < 2) return setStep(step + 1);
     setBusy(true);
     try {
-      const u = await actions.signup({ name: f.name.trim(), email: f.email.trim(), password: f.password, whatsapp: normalisePhone(f.whatsapp)!, department: f.department.trim(), level: f.level, avatar: f.avatar, cohortId, cohortCode: invited?.id === cohortId ? code : undefined });
+      const u = await actions.signup({ name: f.name.trim(), email: f.email.trim(), password: f.password, whatsapp: normalisePhone(f.whatsapp)!, department: f.department.trim(), level: f.level, avatar: f.avatar, cohortId: cohortId || undefined, cohortCode: invited?.id === cohortId ? code : undefined });
       toast(u.role === "admin" ? "Welcome. You have admin access." : `You're in ${chosen?.name ?? "the bloc"}. Welcome.`);
       router.push(u.role === "admin" ? "/admin" : "/app");
     } catch (e) {
@@ -96,12 +97,15 @@ function SignupInner() {
         <div className="mt-8 rounded-2xl bg-container p-6">
           <div className="font-display text-title font-medium">Enrolment is closed right now</div>
           <p className="mt-2 text-ink-2">The next cohort hasn&apos;t opened yet. Follow the bloc&apos;s WhatsApp group for the announcement, or ask the team for a join link.</p>
+          <button type="button" onClick={() => setAdminSetup(true)} className="mt-4 text-sm font-medium text-primary">Setting up the portal as the bloc admin? Continue</button>
         </div>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); next(); }} className="mt-8 space-y-4">
           {step === 0 && (
             <>
-              {cohorts === null ? <Skeleton className="h-16 w-full" /> : invited || cohorts.length === 1 ? (
+              {adminSetup && cohorts?.length === 0 ? (
+                <div className="rounded-xl bg-container px-4 py-3 text-sm text-ink-2">Admin setup: use the email listed as an admin. Other emails can join once a cohort opens.</div>
+              ) : cohorts === null ? <Skeleton className="h-16 w-full" /> : invited || cohorts.length === 1 ? (
                 <div className="rounded-xl bg-primary-soft px-4 py-3 text-on-primary-soft">
                   <div className="text-sm">You&apos;re joining</div>
                   <div className="font-medium">{(invited ?? cohorts[0]).name} · {starts(invited ?? cohorts[0])}</div>
