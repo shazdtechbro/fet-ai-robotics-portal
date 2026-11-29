@@ -4,6 +4,8 @@ import { weeklyEmail } from "../weekly-email.js";
 import { firstName } from "../util.js";
 import type { Trivia, WeekContent } from "../types.js";
 import type { CohortRow, UserRow } from "../views.js";
+import { rankInfo, rankLine } from "../personalize.js";
+import { XP_SQL } from "../routes/student.js";
 
 type Prog = { user_id: string; week: number; readings_done: number[]; videos_done: number[]; assessment_score: number | null };
 
@@ -42,12 +44,13 @@ export async function runWeeklyDigest(opts: { cohortId?: string; force?: boolean
       const already = await q("select 1 from emails where kind = 'weekly' and cohort_id = $1 and week = $2", [c.id, week]);
       if (already.rowCount) { results.push({ cohort: c.name, week, sent: 0, failed: 0, skipped: "already sent" }); continue; }
     }
-    const [students, weeks, trivia, prog, subs] = await Promise.all([
+    const [students, weeks, trivia, prog, subs, board] = await Promise.all([
       q<UserRow>("select * from users where role = 'student' and cohort_id = $1", [c.id]),
       q<{ week: number; content: WeekContent }>("select week, content from weeks where cohort_id = $1 and published", [c.id]),
       q<{ data: Trivia }>("select data from trivia where cohort_id = $1 and week = $2", [c.id, week]),
       q<Prog>("select user_id, week, readings_done, videos_done, assessment_score from progress where cohort_id = $1", [c.id]),
       q<{ user_id: string; week: number }>("select user_id, week from submissions where cohort_id = $1", [c.id]),
+      q<{ id: string; xp: number }>(XP_SQL, [c.id]),
     ]);
     const current = weeks.rows.find((w) => w.week === week)?.content ?? null;
     const failed: { email: string; error: string }[] = [];
@@ -64,6 +67,7 @@ export async function runWeeklyDigest(opts: { cohortId?: string; force?: boolean
         const mail = weeklyEmail({
           firstName: firstName(u.name), cohortName: c.name, week, content: current, trivia: trivia.rows[0]?.data ?? null,
           weeksDone, weeksReleased: weeks.rows.length, progressPct: total ? Math.round((done / total) * 100) : 0, stepsLeftLastWeek,
+          rankLine: rankLine(rankInfo(board.rows, u.id), c.name),
         });
         try { await sendMail(u.email, mail.subject, mail.text, { label: mail.cta.label, url: frontendUrl(mail.cta.path) }); sent++; }
         catch (e) { failed.push({ email: u.email, error: (e as Error).message.slice(0, 200) }); }

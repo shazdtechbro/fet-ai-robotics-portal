@@ -20,7 +20,7 @@ import { localSession, type AnswerResult, type ServedQuestion, type TriviaSessio
 import type { CheckinSettings } from "./checkin-email";
 import { toast } from "@/components/ui/toast";
 
-const KEY = "fet-db-v8";
+const KEY = "fet-db-v9";
 const ADMIN_COHORT_KEY = "fet-admin-cohort";
 const SESSION_KEY = "fet-session-v4";
 
@@ -365,6 +365,10 @@ export const actions = {
     const students = state.db.users.filter((u) => u.role === "student" && u.cohortId === c).map((u) => u.id);
     updateDb((db) => ({ ...db, emails: [{ id: uid("e"), cohortId: c, subject: "Weekly email", body: "(weekly email, personalised per student)", recipients: students, sentAt: now(), sent: students.length, kind: "weekly" }, ...db.emails] }));
     return { sent: students.length, failed: 0 };
+  },
+  async saveEmailTemplates(list: import("./message-library").LibraryMessage[]) {
+    if (LIVE) { await liveWrite(api("PUT", "/admin/email-templates", list)); return; }
+    updateDb((db) => ({ ...db, emailTemplates: list }));
   },
   async saveCheckins(s: CheckinSettings) {
     if (LIVE) { await liveWrite(api("PUT", "/admin/checkins", s)); return; }

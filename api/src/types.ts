@@ -183,6 +183,8 @@ export interface EmailLog {
   sentAt: string;
   sent?: number;
   failed?: { email: string; error: string }[];
+  kind?: "manual" | "weekly" | "checkin";
+  week?: number;
 }
 
 export interface Db {
@@ -201,4 +203,7 @@ export interface Db {
   savedOpportunities: Record<string, string[]>; // userId -> opportunity ids
   attemptCounts?: Record<string, number>; // "userId:week" -> attempts used
   xp?: Record<string, number>; // server-computed XP (live mode)
+  weeklyEmails?: { enabled: boolean };
+  checkins?: import("./checkin-email.js").CheckinSettings;
+  emailTemplates?: import("./message-library.js").LibraryMessage[];
 }

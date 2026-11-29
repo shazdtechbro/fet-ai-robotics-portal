@@ -205,4 +205,5 @@ export interface Db {
   xp?: Record<string, number>; // server-computed XP (live mode)
   weeklyEmails?: { enabled: boolean };
   checkins?: import("./checkin-email").CheckinSettings;
+  emailTemplates?: import("./message-library").LibraryMessage[];
 }

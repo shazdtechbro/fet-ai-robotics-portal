@@ -20,6 +20,7 @@ export type WeeklyEmailInput = {
   weeksReleased: number;
   progressPct: number;
   stepsLeftLastWeek: number; // 0 if last week is finished or there was no last week
+  rankLine?: string; // from personalize.rankLine
 };
 
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00+01:00` : iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Lagos" });
@@ -46,6 +47,7 @@ export function weeklyEmail(i: WeeklyEmailInput): { subject: string; text: strin
   if (i.weeksReleased > 0) {
     lines.push(`Your progress so far: ${i.weeksDone} of ${i.weeksReleased} released week${i.weeksReleased === 1 ? "" : "s"} complete (${i.progressPct}% of all steps).`);
   }
+  if (i.rankLine) lines.push(i.rankLine);
   if (i.stepsLeftLastWeek > 0) {
     lines.push(`You have ${i.stepsLeftLastWeek} step${i.stepsLeftLastWeek === 1 ? "" : "s"} left from last week. Catch up when you can; everything you've done is saved.`);
   }

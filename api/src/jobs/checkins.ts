@@ -1,10 +1,8 @@
 import { q } from "../db.js";
 import { frontendUrl, sendMail } from "../mail.js";
-import { normaliseCheckins, pickMessage, renderCheckin, studentState, type CheckinSettings } from "../checkin-email.js";
-import { firstName } from "../util.js";
-import type { WeekContent } from "../types.js";
+import { normaliseCheckins, pickMessage, renderCheckin, type CheckinSettings } from "../checkin-email.js";
 import type { CohortRow, UserRow } from "../views.js";
-import { XP_SQL } from "../routes/student.js";
+import { cohortContext } from "./context.js";
 import { runWeeklyDigest } from "./weekly.js";
 
 export async function checkinSettings(): Promise<CheckinSettings> {
@@ -14,9 +12,9 @@ export async function checkinSettings(): Promise<CheckinSettings> {
 
 /**
  * Personal check-ins from the Bloc Head for active cohorts. Each student gets the message written for their
- * situation (not started, behind, on track, caught up) with their own progress, rank, XP and next step.
- * Scheduled runs send on every Nth day of a cohort (N = intervalDays), never on Mondays (weekly email day),
- * at most once per cohort per day. `force` (admin "Send now") sends immediately.
+ * situation (not started, behind, on track, caught up) with their own name, progress, rank, distance to the next
+ * place and next step. Scheduled runs send on every Nth day of a cohort (N = intervalDays), never on Mondays
+ * (weekly email day), at most once per cohort per day. `force` (admin "Send now") sends immediately.
  */
 export async function runCheckins(opts: { cohortId?: string; force?: boolean; sentBy?: string } = {}) {
   const s = await checkinSettings();
@@ -37,19 +35,13 @@ export async function runCheckins(opts: { cohortId?: string; force?: boolean; se
       const already = await q("select 1 from emails where kind = 'checkin' and cohort_id = $1 and sent_on = current_date", [c.id]);
       if (already.rowCount) { results.push({ cohort: c.name, sent: 0, failed: 0, skipped: "already sent today" }); continue; }
     }
-    const [students, weeks, prog, subs, count, board] = await Promise.all([
+    const ctx = await cohortContext(c.id, s);
+    if (!ctx.weeksPublished) { results.push({ cohort: c.name, sent: 0, failed: 0, skipped: "no weeks published yet" }); continue; }
+    const [students, count] = await Promise.all([
       q<UserRow>("select * from users where role = 'student' and cohort_id = $1", [c.id]),
-      q<{ week: number; content: WeekContent }>("select week, content from weeks where cohort_id = $1 and published order by week", [c.id]),
-      q<{ user_id: string; week: number; readings_done: number[]; videos_done: number[]; assessment_score: number | null }>("select user_id, week, readings_done, videos_done, assessment_score from progress where cohort_id = $1", [c.id]),
-      q<{ user_id: string; week: number }>("select user_id, week from submissions where cohort_id = $1", [c.id]),
       q<{ n: number }>("select count(*)::int as n from emails where kind = 'checkin' and cohort_id = $1", [c.id]),
-      q<{ id: string; xp: number }>(XP_SQL, [c.id]),
     ]);
-    if (!weeks.rows.length) { results.push({ cohort: c.name, sent: 0, failed: 0, skipped: "no weeks published yet" }); continue; }
     const turn = count.rows[0].n; // rotate messages within each group so they never feel repetitive
-    const current = weeks.rows.find((w) => w.week === c.week_now)?.content ?? weeks.rows.at(-1)!.content;
-    const weekList = weeks.rows.map((w) => ({ ...w.content, week: w.week }));
-    const ranked = [...board.rows].sort((a, b) => b.xp - a.xp);
 
     const failed: { email: string; error: string }[] = [];
     const byAudience: Record<string, number> = {};
@@ -57,17 +49,12 @@ export async function runCheckins(opts: { cohortId?: string; force?: boolean; se
     let sent = 0;
     for (let i = 0; i < students.rows.length; i += 3) {
       await Promise.all(students.rows.slice(i, i + 3).map(async (u) => {
-        const mine = prog.rows.filter((p) => p.user_id === u.id).map((p) => ({ week: p.week, readingsDone: p.readings_done, videosDone: p.videos_done, assessmentScore: p.assessment_score }));
-        const st = studentState(weekList, mine, subs.rows.filter((x) => x.user_id === u.id).map((x) => x.week), c.week_now);
-        const idx = ranked.findIndex((r) => r.id === u.id);
-        const msg = pickMessage(s, st.audience, turn);
-        const mail = renderCheckin(msg, s, {
-          firstName: firstName(u.name), cohort: c.name, week: c.week_now, weekTitle: current.title, dueDate: current.assignment?.dueDate,
-          progress: st.progress, nextStep: st.nextStep, stepsLeft: st.stepsLeft, rank: idx >= 0 ? idx + 1 : null, cohortSize: ranked.length, xp: idx >= 0 ? ranked[idx].xp : 0,
-        });
+        const sc = ctx.for(u);
+        const mail = renderCheckin(pickMessage(s, sc.state.audience, turn), sc.vars);
+        const caughtUp = sc.state.audience === "caught_up";
         try {
-          await sendMail(u.email, mail.subject, mail.text, { label: st.audience === "caught_up" ? "See the leaderboard" : "Continue where I left off", url: frontendUrl(st.audience === "caught_up" ? "/app/leaderboard" : "/app") });
-          sent++; recipients.push(u.id); byAudience[st.audience] = (byAudience[st.audience] ?? 0) + 1;
+          await sendMail(u.email, mail.subject, mail.text, { label: caughtUp ? "See the leaderboard" : "Continue where I left off", url: frontendUrl(caughtUp ? "/app/leaderboard" : "/app") });
+          sent++; recipients.push(u.id); byAudience[sc.state.audience] = (byAudience[sc.state.audience] ?? 0) + 1;
         } catch (e) { failed.push({ email: u.email, error: (e as Error).message.slice(0, 200) }); }
       }));
     }

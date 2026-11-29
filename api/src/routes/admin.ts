@@ -4,34 +4,15 @@ import { q, tx } from "../db.js";
 import { requireAdmin, requireUser, type Env } from "../auth.js";
 import { frontendUrl, sendMail } from "../mail.js";
 import { triviaSchema, weekContentSchema } from "../schemas.js";
-import { bad, fillTemplate, firstName, parse } from "../util.js";
+import { bad, firstName, parse } from "../util.js";
+import { fillTemplate } from "../personalize.js";
+import { cohortContext } from "../jobs/context.js";
+import { DEFAULT_LIBRARY } from "../message-library.js";
 import { attemptView, cohortView, oppView, subView, toWeekContent, userView, type AttemptRow, type CohortRow, type UserRow } from "../views.js";
 import { BEST_ATTEMPTS_SQL, XP_SQL, certificateSettings } from "./student.js";
 import { runWeeklyDigest, weeklyEnabled } from "../jobs/weekly.js";
 import { checkinSettings, runCheckins } from "../jobs/checkins.js";
 import type { Trivia, WeekContent } from "../types.js";
-
-/** Same rules as the frontend's weekCompletion/overallProgress (web/src/lib/stats.ts). */
-function progressFor(
-  weeks: { week: number; content: WeekContent }[],
-  prog: { week: number; readings_done: number[]; videos_done: number[]; assessment_score: number | null }[],
-  subs: { week: number }[],
-) {
-  let done = 0, total = 0, completedWeeks = 0;
-  for (const { week, content: w } of weeks) {
-    const p = prog.find((x) => x.week === week);
-    const steps = [
-      ...w.readings.map((_, i) => p?.readings_done.includes(i) ?? false),
-      ...w.videos.map((_, i) => p?.videos_done.includes(i) ?? false),
-      ...(w.assessment.length ? [(p?.assessment_score ?? -1) >= 50] : []),
-      ...(w.assignment ? [subs.some((s) => s.week === week)] : []),
-    ];
-    const d = steps.filter(Boolean).length;
-    done += d; total += steps.length;
-    if (steps.length && d === steps.length) completedWeeks++;
-  }
-  return { pct: total ? Math.round((done / total) * 100) : 0, completedWeeks };
-}
 
 const code = (name: string) => `${(name.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 6) || "COHORT")}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -65,7 +46,10 @@ admin.get("/admin/bootstrap", async (c) => {
     q<{ id: string; xp: number }>(XP_SQL, [null]),
     certificateSettings(),
   ]);
-  const [weekly, checkins] = await Promise.all([weeklyEnabled(), checkinSettings()]);
+  const [weekly, checkins, templates] = await Promise.all([
+    weeklyEnabled(), checkinSettings(),
+    q<{ value: unknown[] }>("select value from settings where key = 'email_templates'").then((r) => r.rows[0]?.value ?? DEFAULT_LIBRARY),
+  ]);
   // Progress is keyed by user for their *current* cohort (old cohorts' records stay in the database).
   const prog: Record<string, Record<number, unknown>> = {};
   for (const p of progress.rows) (prog[p.user_id] ??= {})[p.week] = { readingsDone: p.readings_done, videosDone: p.videos_done, assessmentScore: p.assessment_score ?? undefined, assessmentAt: p.assessment_at?.toISOString() };
@@ -88,6 +72,7 @@ admin.get("/admin/bootstrap", async (c) => {
     emails: emails.rows.map((e) => ({ id: e.id, cohortId: e.cohort_id, subject: e.subject, body: e.body, recipients: e.recipients, sentAt: e.sent_at.toISOString(), sent: e.sent, failed: e.failed, kind: e.kind, week: e.week ?? undefined })),
     weeklyEmails: { enabled: weekly },
     checkins,
+    emailTemplates: templates,
     xp: Object.fromEntries(board.rows.map((b) => [b.id, b.xp])),
   });
 });
@@ -237,30 +222,32 @@ admin.delete("/admin/cohorts/:cid/spotlights", async (c) => {
 /* ---------- Personalised email (sent from the connected Gmail) ---------- */
 admin.post("/admin/emails", async (c) => {
   const b = parse(z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(20000), recipients: z.array(z.uuid()).min(1).max(500), cohortId: z.uuid().nullable().optional() }), await c.req.json());
-  const [usersR, weeksR, progR, subsR] = await Promise.all([
-    q<UserRow>("select * from users where id = any($1)", [b.recipients]),
-    q<{ cohort_id: string; week: number; content: WeekContent }>("select cohort_id, week, content from weeks where published"),
-    q<{ user_id: string; cohort_id: string; week: number; readings_done: number[]; videos_done: number[]; assessment_score: number | null }>("select * from progress where user_id = any($1)", [b.recipients]),
-    q<{ user_id: string; cohort_id: string; week: number }>("select user_id, cohort_id, week from submissions where user_id = any($1)", [b.recipients]),
-  ]);
-  const progressOf = (u: UserRow) => progressFor(
-    weeksR.rows.filter((w) => w.cohort_id === u.cohort_id),
-    progR.rows.filter((p) => p.user_id === u.id && p.cohort_id === u.cohort_id),
-    subsR.rows.filter((s) => s.user_id === u.id && s.cohort_id === u.cohort_id),
-  );
+  const users = (await q<UserRow>("select * from users where id = any($1)", [b.recipients])).rows;
+  const sender = await checkinSettings();
+  // Personalise per student with their own cohort's data: name, rank, distance to the next place, progress, next step.
+  const groups = new Map<string | null, UserRow[]>();
+  for (const u of users) groups.set(u.cohort_id, [...(groups.get(u.cohort_id) ?? []), u]);
   const failed: { email: string; error: string }[] = [];
   let sent = 0;
-  // Small batches in parallel over the pooled Gmail connection.
-  for (let i = 0; i < usersR.rows.length; i += 3) {
-    await Promise.all(usersR.rows.slice(i, i + 3).map(async (u) => {
-      const p = progressOf(u);
-      const vars = { first_name: firstName(u.name), name: u.name, progress: p.pct, weeks_done: p.completedWeeks, department: u.department };
-      try { await sendMail(u.email, fillTemplate(b.subject, vars), fillTemplate(b.body, vars)); sent++; }
-      catch (e) { failed.push({ email: u.email, error: (e as Error).message.slice(0, 200) }); }
-    }));
+  for (const [cid, members] of groups) {
+    const ctx = await cohortContext(cid, sender);
+    for (let i = 0; i < members.length; i += 3) {
+      await Promise.all(members.slice(i, i + 3).map(async (u) => {
+        const v = ctx.for(u).vars;
+        try { await sendMail(u.email, fillTemplate(b.subject, v), fillTemplate(b.body, v), { label: "Open the portal", url: frontendUrl("/app") }); sent++; }
+        catch (e) { failed.push({ email: u.email, error: (e as Error).message.slice(0, 200) }); }
+      }));
+    }
   }
   const r = await q("insert into emails (subject, body, recipients, sent, failed, sent_by, cohort_id) values ($1,$2,$3,$4,$5,$6,$7) returning id", [b.subject, b.body, b.recipients, sent, JSON.stringify(failed), c.get("user").id, b.cohortId ?? null]);
   return c.json({ id: r.rows[0].id, sent, failed });
+});
+
+/* ---------- Message library (saved messages admins pick, edit and send) ---------- */
+admin.put("/admin/email-templates", async (c) => {
+  const list = parse(z.array(z.object({ id: z.string().max(40), name: z.string().trim().min(1).max(80), subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(20000) })).max(60), await c.req.json());
+  await q("insert into settings (key, value) values ('email_templates', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify(list)]);
+  return c.json(list);
 });
 
 /* ---------- Weekly emails ---------- */

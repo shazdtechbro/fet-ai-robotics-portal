@@ -9,6 +9,7 @@ import { cohortStatus, currentWeek } from "@/lib/cohorts";
 import { leaderboard, overallProgress, weekCompletion } from "@/lib/stats";
 import { AUDIENCES, CHECKIN_VARS, DEFAULT_CHECKINS, normaliseCheckins, pickMessage, renderCheckin, studentState, type Audience, type CheckinMessage, type CheckinSettings } from "@/lib/checkin-email";
 import { weeklyEmail } from "@/lib/weekly-email";
+import { personalVars, rankInfo, rankLine } from "@/lib/personalize";
 import { cn, firstName, fmtDateTime } from "@/lib/utils";
 
 function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -83,14 +84,13 @@ function CheckinsPanel({ initial, running, preview, setPreviewId }: { initial: C
     const prog = Object.entries(db.progress[preview.id] ?? {}).map(([w, p]) => ({ week: Number(w), readingsDone: p.readingsDone, videosDone: p.videosDone, assessmentScore: p.assessmentScore }));
     const st = studentState(weeks, prog, db.submissions.filter((x) => x.userId === preview.id).map((x) => x.week), wkNow);
     audience = st.audience;
-    const board = leaderboard(db, "overall");
-    const row = board.find((r) => r.user.id === preview.id);
+    const board = leaderboard(db, "overall").map((r) => ({ id: r.user.id, xp: r.xp }));
     const current = weeks.find((w) => w.week === wkNow) ?? weeks.at(-1)!;
     const turn = db.emails.filter((e) => e.kind === "checkin").length;
-    rendered = renderCheckin(pickMessage(s, st.audience, turn), s, {
-      firstName: firstName(preview.name), cohort: cohort?.name ?? "your cohort", week: wkNow, weekTitle: current.title, dueDate: current.assignment?.dueDate,
-      progress: st.progress, nextStep: st.nextStep, stepsLeft: st.stepsLeft, rank: row?.rank ?? null, cohortSize: board.length, xp: row?.xp ?? 0,
-    });
+    rendered = renderCheckin(pickMessage(s, st.audience, turn), personalVars({
+      firstName: firstName(preview.name), name: preview.name, cohort: cohort?.name ?? "your cohort", week: wkNow, weekTitle: current.title, dueDate: current.assignment?.dueDate,
+      progress: st.progress, nextStep: st.nextStep, stepsLeft: st.stepsLeft, rank: rankInfo(board, preview.id), senderName: s.senderName, senderTitle: s.senderTitle,
+    }));
   }
 
   function insertVar(k: string) {
@@ -229,6 +229,7 @@ function WeeklyPanel({ running, week, preview, setPreviewId }: { running: boolea
       content: current ? { title: current.title, summary: current.summary, readings: current.readings, videos: current.videos, assessment: current.assessment, assignment: current.assignment } : null,
       trivia: trivia ? { title: trivia.title, opensAt: trivia.opensAt } : null,
       weeksDone: o.completedWeeks, weeksReleased: weeks.length, progressPct: o.pct, stepsLeftLastWeek: lastC ? lastC.total - lastC.done : 0,
+      rankLine: rankLine(rankInfo(leaderboard(db, "overall").map((r) => ({ id: r.user.id, xp: r.xp })), preview.id), cohort?.name ?? "your cohort"),
     });
   }
 
