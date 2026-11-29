@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+/*
+  FET · AI & Robotics Bloc design system (Material 3-based)
+  One primary (deep green), one accent (amber, used only for achievement: XP, ranks, spotlight),
+  warm neutrals. Grouping comes from whitespace, type and dividers before containers.
+*/
+
+@theme {
+  /* Neutrals */
+  --color-ink: #1b1c1a;          /* on-surface */
+  --color-ink-2: #45474a;        /* on-surface-variant */
+  --color-muted: #6b6d68;
+  --color-line: #e3e2dc;         /* outline-variant */
+  --color-outline: #c7c6bf;
+  --color-canvas: #fbfaf7;       /* surface */
+  --color-surface: #ffffff;      /* surface-container-lowest */
+  --color-container: #f3f2ee;    /* surface-container */
+  --color-container-high: #ebeae4;
+
+  /* Primary */
+  --color-primary: #1e6f5c;
+  --color-primary-deep: #145446;
+  --color-primary-soft: #d3ece4;  /* primary-container */
+  --color-on-primary-soft: #0a3a2f;
+
+  /* Accent: achievement only */
+  --color-accent: #f3b52e;
+  --color-accent-deep: #8a5a00;
+  --color-accent-soft: #fdefcc;
+
+  /* Feedback */
+  --color-success: #1e6f5c;
+  --color-success-soft: #d3ece4;
+  --color-danger: #ba1a1a;
+
+  --font-display: var(--font-gsans-flex), var(--font-gsans), ui-sans-serif, system-ui;
+  --font-sans: var(--font-gsans), ui-sans-serif, system-ui;
+  --font-mono: var(--font-gsans-code), ui-monospace, monospace;
+
+  /* Type ramp (DESIGN.md §4). body = text-base, body-sm = text-sm, label-sm = text-xs */
+  --text-display: 2.5rem;       --text-display--line-height: 3rem;
+  --text-display-lg: 3.5rem;    --text-display-lg--line-height: 4rem;
+  --text-headline: 1.75rem;     --text-headline--line-height: 2.25rem;
+  --text-headline-lg: 2.25rem;  --text-headline-lg--line-height: 2.75rem;
+  --text-title-lg: 1.375rem;    --text-title-lg--line-height: 1.75rem;
+  --text-title: 1.125rem;       --text-title--line-height: 1.5rem;
+  --text-body-lg: 1.125rem;     --text-body-lg--line-height: 1.75rem;
+
+  --shadow-card: 0 1px 2px rgb(27 28 26 / 0.06), 0 1px 3px 1px rgb(27 28 26 / 0.04);
+  --shadow-pop: 0 4px 8px 3px rgb(27 28 26 / 0.12), 0 1px 3px rgb(27 28 26 / 0.18);
+
+  --animate-fade: fade 0.2s cubic-bezier(0.2, 0, 0, 1) both;
+
+  @keyframes fade {
+    from { opacity: 0 }
+    to { opacity: 1 }
+  }
+}
+
+html { -webkit-tap-highlight-color: transparent; }
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display { font-family: var(--font-display); letter-spacing: -0.015em; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0.75rem); }
+
+/* Long-form reading content */
+.prose-fet { font-size: 1.0625rem; line-height: 1.75; color: var(--color-ink-2); }
+.prose-fet h2 { font-family: var(--font-display); color: var(--color-ink); font-size: 1.375rem; font-weight: 600; margin: 2rem 0 0.5rem; }
+.prose-fet h3 { font-family: var(--font-display); color: var(--color-ink); font-size: 1.125rem; font-weight: 600; margin: 1.5rem 0 0.4rem; }
+.prose-fet p { margin: 0.75rem 0; }
+.prose-fet ul { list-style: disc; padding-left: 1.25rem; margin: 0.75rem 0; }
+.prose-fet ol { list-style: decimal; padding-left: 1.25rem; margin: 0.75rem 0; }
+.prose-fet li { margin: 0.3rem 0; }
+.prose-fet strong { color: var(--color-ink); font-weight: 600; }
+.prose-fet a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; }
+.prose-fet blockquote { background: var(--color-container); padding: 0.875rem 1.125rem; border-radius: 1rem; margin: 1.25rem 0; color: var(--color-ink); font-style: italic; }
+.prose-fet code { font-family: var(--font-mono); background: var(--color-container); padding: 0.1rem 0.35rem; border-radius: 0.375rem; font-size: 0.9em; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

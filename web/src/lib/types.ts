@@ -1,0 +1,149 @@
+export type Role = "student" | "admin";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  whatsapp: string; // E.164, e.g. +2348012345678
+  department: string;
+  level: string; // 100L..500L, PG
+  avatar: string; // key in AVATARS
+  role: Role;
+  bio?: string;
+  joinedAt: string; // ISO
+}
+
+export interface Question {
+  id: string;
+  prompt: string;
+  options: string[];
+  answer: number; // index into options
+  explanation?: string;
+}
+
+export interface Reading {
+  title: string;
+  minutes: number;
+  body: string; // lightweight markdown
+}
+
+export interface Video {
+  title: string;
+  youtubeId: string;
+  duration?: string; // "12:30"
+  description?: string;
+}
+
+export type AssignmentType = "explain" | "post" | "film" | "build";
+
+export interface Assignment {
+  type: AssignmentType;
+  title: string;
+  instructions: string;
+  dueDate: string; // ISO date
+  submission: "text" | "link" | "text+link";
+}
+
+export interface Resource {
+  label: string;
+  url: string;
+}
+
+export interface WeekContent {
+  week: number; // 1..8
+  title: string;
+  theme: string;
+  summary: string;
+  objectives: string[];
+  readings: Reading[];
+  videos: Video[];
+  resources: Resource[];
+  assessment: Question[];
+  assignment?: Assignment;
+  published: boolean;
+  updatedAt: string;
+}
+
+export interface Trivia {
+  week: number;
+  title: string;
+  secondsPerQuestion: number;
+  opensAt: string; // ISO
+  closesAt: string; // ISO
+  questions: Question[];
+  updatedAt: string;
+}
+
+export interface WeekProgress {
+  readingsDone: number[]; // reading indexes
+  videosDone: number[]; // video indexes
+  assessmentScore?: number; // 0..100
+  assessmentAt?: string;
+}
+
+export interface Submission {
+  id: string;
+  userId: string;
+  week: number;
+  type: AssignmentType;
+  text?: string;
+  link?: string;
+  submittedAt: string;
+  status: "pending" | "reviewed";
+  score?: number; // 0..10
+  feedback?: string;
+}
+
+export interface TriviaAttempt {
+  userId: string;
+  week: number;
+  correct: number;
+  total: number;
+  timeMs: number;
+  points: number;
+  at: string;
+}
+
+export type OpportunityType = "Internship" | "Hackathon" | "Scholarship" | "Event" | "Course" | "Job" | "Competition";
+
+export interface Opportunity {
+  id: string;
+  title: string;
+  org: string;
+  type: OpportunityType;
+  location: string;
+  deadline?: string; // ISO date
+  link: string;
+  description: string;
+  tags: string[];
+  postedAt: string;
+  featured?: boolean;
+}
+
+export interface Spotlight {
+  week: number;
+  userId: string;
+  title: string; // "AI Lead of the Week"
+  reason: string;
+}
+
+export interface EmailLog {
+  id: string;
+  subject: string;
+  body: string;
+  recipients: string[]; // user ids
+  sentAt: string;
+}
+
+export interface Db {
+  users: User[];
+  weeks: WeekContent[];
+  trivia: Trivia[];
+  progress: Record<string, Record<number, WeekProgress>>; // userId -> week -> progress
+  submissions: Submission[];
+  attempts: TriviaAttempt[];
+  opportunities: Opportunity[];
+  spotlights: Spotlight[];
+  emails: EmailLog[];
+  savedOpportunities: Record<string, string[]>; // userId -> opportunity ids
+}
