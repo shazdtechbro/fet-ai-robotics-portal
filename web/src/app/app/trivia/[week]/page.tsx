@@ -6,13 +6,24 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, X } from "lucide-react";
 import { Art, Button, ButtonLink, Empty } from "@/components/ui";
 import { actions, useDb, useMe } from "@/lib/store";
-import { leaderboard } from "@/lib/stats";
+import { useNow } from "@/lib/use-now";
+import { leaderboard, triviaAttemptsUsed } from "@/lib/stats";
 import { triviaPoints } from "@/lib/mock";
 import { ART } from "@/lib/assets";
 import { cn, fmtDateTime } from "@/lib/utils";
-import type { Trivia } from "@/lib/types";
+import type { Question, Trivia } from "@/lib/types";
 
 type Answer = { picked: number | null; correct: boolean; ms: number };
+type PlayQ = Question & { order: number[] }; // order maps displayed option -> original option index
+
+function shuffle<T>(a: T[]) { const x = [...a]; for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; }
+function buildRound(t: Trivia): PlayQ[] {
+  const qs = t.shuffleQuestions ? shuffle(t.questions) : t.questions;
+  return qs.map((q) => {
+    const order = t.shuffleOptions ? shuffle(q.options.map((_, i) => i)) : q.options.map((_, i) => i);
+    return { ...q, options: order.map((i) => q.options[i]), answer: order.indexOf(q.answer), order };
+  });
+}
 
 export default function TriviaRound() {
   const { week } = useParams<{ week: string }>();
@@ -22,26 +33,30 @@ export default function TriviaRound() {
   const attempt = db.attempts.find((a) => a.userId === me.id && a.week === Number(week));
   const [stage, setStage] = useState<"intro" | "play" | "done">("intro");
   const [answers, setAnswers] = useState<Answer[]>([]);
+  const [round, setRound] = useState<PlayQ[]>([]);
+  const now = useNow(30_000);
 
   if (!t) return <Empty art={ART.emptyNoResults} title="Round not found" action={<Link href="/app/trivia" className="font-medium text-primary">Back to trivia</Link>} />;
 
-  const now = Date.now();
   const upcoming = new Date(t.opensAt).getTime() > now;
   const closed = new Date(t.closesAt).getTime() <= now;
 
+  const used = triviaAttemptsUsed(db, me.id, t.week);
+  const left = Math.max(0, t.attemptsAllowed - used);
+  const begin = () => { setRound(buildRound(t)); setAnswers([]); setStage("play"); };
   const back = <Link href="/app/trivia" className="-ml-2 mb-6 inline-flex h-10 items-center gap-1 rounded-full px-2 text-sm font-medium text-ink-2 hover:bg-black/[0.04]"><ArrowLeft className="size-4" /> All rounds</Link>;
 
   if (stage === "play") {
-    return <Runner t={t} onFinish={(a) => {
+    return <Runner t={t} questions={round} onFinish={(a) => {
       const correct = a.filter((x) => x.correct).length;
       const timeMs = a.reduce((s, x) => s + x.ms, 0);
-      actions.saveTriviaAttempt({ userId: me.id, week: t.week, correct, total: t.questions.length, timeMs, points: triviaPoints(correct, t.questions.length, timeMs, t.secondsPerQuestion), at: new Date().toISOString() });
+      actions.saveTriviaAttempt({ userId: me.id, week: t.week, correct, total: t.questions.length, timeMs, points: triviaPoints(correct, t.questions.length, timeMs, t.secondsPerQuestion, t.pointsPerCorrect, t.speedBonus), at: new Date().toISOString() });
       setAnswers(a);
       setStage("done");
     }} />;
   }
 
-  if (stage === "done" || attempt) {
+  if (stage === "done" || (attempt && stage === "intro" && left === 0) || (attempt && stage === "intro" && closed)) {
     const a = attempt ?? db.attempts.find((x) => x.userId === me.id && x.week === t.week);
     const rank = leaderboard(db, { week: t.week }).find((r) => r.user.id === me.id)?.rank;
     return (
@@ -52,6 +67,7 @@ export default function TriviaRound() {
           <div>
             <div className="text-sm text-ink-2">{t.title}</div>
             <div className="mt-1 font-display text-headline-lg font-normal tabular-nums">{a?.points.toLocaleString()} points</div>
+            {t.attemptsAllowed > 1 && <div className="text-sm text-ink-2">Best of {used} attempt{used === 1 ? "" : "s"}</div>}
           </div>
         </div>
         <dl className="mt-8 grid grid-cols-3 border-y border-line py-4">
@@ -64,7 +80,7 @@ export default function TriviaRound() {
           <section className="mt-12">
             <h2 className="font-display text-title-lg font-medium">Review</h2>
             <ol className="mt-4 divide-y divide-line border-y border-line">
-              {t.questions.map((q, i) => {
+              {round.map((q, i) => {
                 const ans = answers[i];
                 return (
                   <li key={q.id} className="flex gap-4 py-4">
@@ -74,9 +90,9 @@ export default function TriviaRound() {
                     <div className="min-w-0">
                       <div className="font-medium">{q.prompt}</div>
                       <div className="mt-1 text-sm text-ink-2">
-                        {ans?.correct ? `Correct: ${q.options[q.answer]}` : `${ans?.picked == null ? "Time ran out" : `You chose ${q.options[ans.picked]}`} · Answer: ${q.options[q.answer]}`}
+                        {ans?.correct ? `Correct: ${q.options[q.answer]}` : `${ans?.picked == null ? "Time ran out" : `You chose ${q.options[ans.picked]}`}${t.revealAnswers ? ` · Answer: ${q.options[q.answer]}` : ""}`}
                       </div>
-                      {q.explanation && <div className="mt-1 text-sm text-ink-2">{q.explanation}</div>}
+                      {t.revealAnswers && q.explanation && <div className="mt-1 text-sm text-ink-2">{q.explanation}</div>}
                     </div>
                   </li>
                 );
@@ -86,7 +102,8 @@ export default function TriviaRound() {
         )}
 
         <div className="mt-8 flex flex-wrap gap-3">
-          <ButtonLink href="/app/leaderboard" size="lg">See the leaderboard</ButtonLink>
+          {left > 0 && !closed && <Button size="lg" onClick={begin}>Try again ({left} left)</Button>}
+          <ButtonLink href="/app/leaderboard" size="lg" variant={left > 0 && !closed ? "outline" : "primary"}>See the leaderboard</ButtonLink>
           <ButtonLink href="/app" size="lg" variant="outline">Back to home</ButtonLink>
         </div>
       </div>
@@ -108,53 +125,57 @@ export default function TriviaRound() {
             {[
               [`${t.questions.length} questions`, "Multiple choice"],
               [`${t.secondsPerQuestion} seconds per question`, "Unanswered questions count as wrong"],
-              ["One attempt", "Once you start, finish in one go. Leaving ends the round."],
-              ["Scoring", "100 points per correct answer, plus up to 50 for speed"],
+              [t.attemptsAllowed === 1 ? "One attempt" : `${t.attemptsAllowed} attempts (${left} left)`, t.attemptsAllowed === 1 ? "Once you start, finish in one go. Leaving ends the round." : "Your best attempt counts on the leaderboard."],
+              ["Scoring", `${t.pointsPerCorrect} points per correct answer${t.speedBonus ? `, plus up to ${t.speedBonus} for speed` : ""}`],
             ].map(([a, b]) => (
               <li key={a} className="py-4"><div className="font-medium">{a}</div><div className="text-sm text-ink-2">{b}</div></li>
             ))}
           </ul>
           <p className="mt-6 text-sm text-ink-2">Closes {fmtDateTime(t.closesAt)}</p>
-          <Button size="lg" className="mt-6" onClick={() => setStage("play")}>Start round</Button>
+          {left > 0 ? <Button size="lg" className="mt-6" onClick={begin}>{used > 0 ? `Try again (${left} left)` : "Start round"}</Button> : <p className="mt-6 text-ink-2">You&apos;ve used all your attempts.</p>}
         </>
       )}
     </div>
   );
 }
 
-function Runner({ t, onFinish }: { t: Trivia; onFinish: (a: Answer[]) => void }) {
+function Runner({ t, questions, onFinish }: { t: Trivia; questions: PlayQ[]; onFinish: (a: Answer[]) => void }) {
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [locked, setLocked] = useState(false);
   const [left, setLeft] = useState(t.secondsPerQuestion * 1000);
   const start = useRef(0);
   const answers = useRef<Answer[]>([]);
-  const q = t.questions[i];
+  const q = questions[i];
   const total = t.secondsPerQuestion * 1000;
 
+  const lockedRef = useRef(false);
   const lock = useCallback((choice: number | null) => {
-    if (locked) return;
+    if (lockedRef.current) return;
+    lockedRef.current = true;
     const ms = Math.min(total, performance.now() - start.current);
     setPicked(choice);
     setLocked(true);
     answers.current = [...answers.current, { picked: choice, correct: choice === q.answer, ms }];
     setTimeout(() => {
-      if (i + 1 >= t.questions.length) onFinish(answers.current);
-      else { setI(i + 1); setPicked(null); setLocked(false); }
+      if (i + 1 >= questions.length) return onFinish(answers.current);
+      lockedRef.current = false;
+      setI(i + 1); setPicked(null); setLocked(false); setLeft(total);
     }, 1000);
-  }, [locked, total, q, i, t.questions.length, onFinish]);
+  }, [total, q, i, questions.length, onFinish]);
+  const lockRef = useRef(lock);
+  useEffect(() => { lockRef.current = lock; }, [lock]);
 
+  // Countdown for the current question; time-out locks the question from inside the timer callback.
   useEffect(() => {
     start.current = performance.now();
-    setLeft(total);
     const id = setInterval(() => {
-      const rem = total - (performance.now() - start.current);
-      setLeft(Math.max(0, rem));
+      const rem = Math.max(0, total - (performance.now() - start.current));
+      setLeft(rem);
+      if (rem <= 0) { clearInterval(id); lockRef.current(null); }
     }, 100);
     return () => clearInterval(id);
   }, [i, total]);
-
-  useEffect(() => { if (left <= 0 && !locked) lock(null); }, [left, locked, lock]);
 
   const secs = Math.ceil(left / 1000);
   const urgent = secs <= 5;

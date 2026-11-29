@@ -7,12 +7,12 @@
 */
 
 import { useSyncExternalStore } from "react";
-import type { Db, Opportunity, Spotlight, Submission, Trivia, TriviaAttempt, User, WeekContent } from "./types";
+import type { CertificateSettings, Db, Opportunity, Role, Spotlight, Submission, Trivia, TriviaAttempt, User, WeekContent } from "./types";
 import { seedDb } from "./mock";
 import { toYoutubeId, type TriviaInput, type WeekContentInput } from "./schemas";
 
-const KEY = "fet-db-v2";
-const SESSION_KEY = "fet-session-v2";
+const KEY = "fet-db-v5";
+const SESSION_KEY = "fet-session-v4";
 
 interface State {
   db: Db;
@@ -29,7 +29,7 @@ function load() {
   loaded = true;
   try {
     const raw = localStorage.getItem(KEY);
-    const db = raw ? (JSON.parse(raw) as Db) : seedDb();
+    const db = raw ? ({ ...seedDb(), ...(JSON.parse(raw) as Partial<Db>) } as Db) : seedDb();
     state = { db, sessionId: localStorage.getItem(SESSION_KEY) };
   } catch {
     state = { db: seedDb(), sessionId: null };
@@ -99,8 +99,11 @@ export const actions = {
     set((s) => ({ ...s, sessionId: id }));
   },
   signup(data: Omit<User, "id" | "role" | "joinedAt">): User {
-    const user: User = { ...data, id: uid("u"), role: "student", joinedAt: now() };
-    set((s) => ({ db: { ...s.db, users: [...s.db.users, user] }, sessionId: user.id }));
+    load();
+    const email = data.email.toLowerCase();
+    const invited = state.db.adminInvites.includes(email);
+    const user: User = { ...data, id: uid("u"), role: invited ? "admin" : "student", joinedAt: now() };
+    set((s) => ({ db: { ...s.db, users: [...s.db.users, user], adminInvites: s.db.adminInvites.filter((e) => e !== email) }, sessionId: user.id }));
     return user;
   },
   logout() {
@@ -142,10 +145,18 @@ export const actions = {
       return { ...db, submissions: [...db.submissions.filter((s) => s.id !== sub.id), sub] };
     });
   },
+  /** One record per student per round (the best by points); attempts used are counted separately. */
   saveTriviaAttempt(a: TriviaAttempt) {
     updateDb((db) => {
-      if (db.attempts.some((x) => x.userId === a.userId && x.week === a.week)) return db; // one attempt per week
-      return { ...db, attempts: [...db.attempts, a] };
+      const key = a.userId + ":" + a.week;
+      const prev = db.attempts.find((x) => x.userId === a.userId && x.week === a.week);
+      const used = (db.attemptCounts?.[key] ?? (prev ? 1 : 0)) + 1;
+      const keep = !prev || a.points > prev.points ? a : prev;
+      return {
+        ...db,
+        attempts: [...db.attempts.filter((x) => !(x.userId === a.userId && x.week === a.week)), keep],
+        attemptCounts: { ...(db.attemptCounts ?? {}), [key]: used },
+      };
     });
   },
   toggleSaveOpportunity(userId: string, oppId: string) {
@@ -175,6 +186,28 @@ export const actions = {
   },
   deleteWeek(week: number) {
     updateDb((db) => ({ ...db, weeks: db.weeks.filter((w) => w.week !== week) }));
+  },
+  setRole(userId: string, role: Role) {
+    updateDb((db) => ({ ...db, users: db.users.map((u) => (u.id === userId ? { ...u, role } : u)) }));
+  },
+  /** Promotes an existing account, or remembers the email so it becomes admin on sign-up. */
+  inviteAdmin(email: string): "promoted" | "invited" | "exists" {
+    load();
+    const e = email.trim().toLowerCase();
+    const existing = state.db.users.find((u) => u.email.toLowerCase() === e);
+    if (existing?.role === "admin" || state.db.adminInvites.includes(e)) return "exists";
+    if (existing) {
+      updateDb((db) => ({ ...db, users: db.users.map((u) => (u.id === existing.id ? { ...u, role: "admin" } : u)) }));
+      return "promoted";
+    }
+    updateDb((db) => ({ ...db, adminInvites: [...db.adminInvites, e] }));
+    return "invited";
+  },
+  revokeInvite(email: string) {
+    updateDb((db) => ({ ...db, adminInvites: db.adminInvites.filter((x) => x !== email) }));
+  },
+  updateCertificate(patch: Partial<CertificateSettings>) {
+    updateDb((db) => ({ ...db, certificate: { ...db.certificate, ...patch } }));
   },
   upsertTrivia(input: TriviaInput) {
     const t: Trivia = { ...input, questions: input.questions.map((x, i) => ({ ...x, id: `t${input.week}_${i + 1}` })), updatedAt: now() };

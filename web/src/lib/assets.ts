@@ -27,7 +27,7 @@ export const WEEK_BADGE: Record<number, string> = {
 export const AVATARS: Record<string, { src: string; label: string }> = {
   robot: { src: A("avatar-robot"), label: "Robot" },
   braids: { src: A("avatar-student-braids"), label: "Braids" },
-  hijab: { src: A("avatar-student-hijab"), label: "Hijab" },
+  hijab: { src: A("avatar-student-hijab"), label: "Headscarf" },
   glasses: { src: A("avatar-student-glasses"), label: "Glasses" },
   cap: { src: A("avatar-student-cap"), label: "Cap" },
   locs: { src: A("avatar-student-locs"), label: "Locs" },
@@ -40,6 +40,12 @@ export const AVATARS: Record<string, { src: string; label: string }> = {
 };
 
 export const AVATAR_KEYS = Object.keys(AVATARS);
+
+/** Shown in the picker. Students choose; nothing is assigned by name or presumed identity. */
+export const AVATAR_GROUPS = [
+  { label: "People", keys: ["braids", "hijab", "glasses", "cap", "locs", "natural", "cornrows"] },
+  { label: "Characters", keys: ["robot", "owl", "alien", "fox", "cat"] },
+];
 
 export const ASSIGNMENT_LABEL = {
   explain: "Explain it",

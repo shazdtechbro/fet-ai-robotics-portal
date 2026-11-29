@@ -1,149 +1,180 @@
 # Setup guide: what you do while Claude writes the code
 
-Work top to bottom. Each step says **what to send back**.
-**Never paste passwords or secrets into the chat.** You'll type them straight into AWS or Vercel yourself; I only need names, hosts and URLs.
+Checked against AWS's own pages on 29 Nov 2026. Work top to bottom; each step says **what to send back**.
+**Never paste passwords, keys or secrets into the chat.** You type them into AWS, GitHub or Vercel yourself. I only need names, IDs and URLs.
 
-Architecture we're deploying:
+## The architecture (and why)
 
 ```
-Students' phones ──► Vercel (Next.js frontend, /web)
-                          │  HTTPS
-                          ▼
-                    AWS App Runner (Node API, /api)  ──►  Gmail SMTP (your Gmail, App Password)
-                          │
-                          ▼
-                    AWS RDS PostgreSQL (database)
+Students' phones ──HTTPS──► Vercel (Next.js frontend, /web)
+                                 │ HTTPS
+                                 ▼
+                     AWS Lambda + Function URL (Node API, /api) ──► Gmail SMTP (your App Password)
+                                 │ SSL
+                                 ▼
+                     AWS RDS PostgreSQL db.t4g.micro (database)
+
+GitHub (push to main) ──► GitHub Actions ──► deploys the API to Lambda + runs DB migrations
 ```
 
----
+- **App Runner is not an option.** AWS stopped accepting new customers on 30 April 2026.
+- **Lambda function URLs** give a fixed HTTPS address (`https://<id>.lambda-url.eu-west-2.on.aws`). There's no server to manage, and the free usage (1M requests and 400,000 GB-seconds per month) covers a cohort comfortably.
+- **RDS PostgreSQL on db.t4g.micro** is explicitly covered by the new-account Free plan.
+- **GitHub Actions with OIDC** means no AWS access keys exist anywhere. GitHub gets a short-lived permission that can only update this one function.
 
-## 0. Free disk space (blocking)
-The production build needs about 1.5 GB free on C:.
-1. Start → type `Disk Cleanup` → choose C: → **Clean up system files** → tick everything except *Downloads* → **OK**.
-2. Empty the Recycle Bin.
-3. Settings → System → Storage → *Temporary files* → remove.
-
-**Send back:** "disk done" plus the free space shown.
-
----
-
-## 1. GitHub repository (5 min)
-1. Go to https://github.com/new
-2. Repository name: `fet-ai-robotics-portal`. Select **Private**. Do **not** add a README, .gitignore or licence.
-3. Click **Create repository**.
-
-**Send back:** the repo URL. I'll push the code. The first push opens a browser window asking you to sign in to GitHub; approve it.
+## What a new AWS account gives you (read this)
+- New accounts start on the **Free plan**: **$100 credits**, plus up to $100 more for completing activities. It lasts **6 months or until the credits run out**, whichever comes first.
+- When the Free plan ends, **the account closes and you lose access to resources and data.** AWS keeps it for 90 days, and you can upgrade within that window.
+- The **Paid plan** doesn't close when credits run out. Remaining credits carry over and you pay only beyond them. Upgrade from **Billing → Upgrade plan → Upgrade account**.
+- **My recommendation:** stay on the Free plan for the 8-week cohort. Set a calendar reminder for **month 5 (late April 2027)** to upgrade if the portal should keep running. Upgrading earlier is also fine; credits aren't lost.
+- Your existing **zero-spend budget only sends alerts. It never blocks spending.** Keep it, and add the $10 budget in step 2.
 
 ---
 
-## 2. Vercel: frontend (10 min, after I push)
-1. https://vercel.com → **Add New… → Project** → import `fet-ai-robotics-portal`.
-2. **Root Directory:** click *Edit* → select `web` → Continue.
-3. Framework preset: **Next.js** (auto-detected). Leave the build settings at their defaults.
-4. Environment variables: none needed yet.
-5. Click **Deploy**.
+## 0. Free disk space ✅ done (7.4 GB free)
 
-**Send back:** the production URL (e.g. `https://fet-ai-robotics-portal.vercel.app`).
+## 1. GitHub ✅ done
+The code is at https://github.com/shazdtechbro/fet-ai-robotics-portal
 
 ---
 
-## 3. AWS account safety (10 min, do this first in AWS)
-1. Sign in at https://console.aws.amazon.com as the root user.
-2. Region (top right): **Europe (London) eu-west-2**. Use this region for everything.
-3. **Budget alert:** search "Budgets" → **Create budget** → *Use a template* → **Monthly cost budget** → amount `15` (USD) → your email → Create. This emails you before costs surprise you.
-4. **MFA on root:** top-right account name → *Security credentials* → **Assign MFA device** → authenticator app.
+## 2. AWS account basics (10 min)
+1. Sign in at https://console.aws.amazon.com
+2. **Region** (top-right dropdown): choose **Europe (London) eu-west-2**. Check you're in London before every step below.
+3. **Account ID:** click your account name (top right) and copy the 12-digit **Account ID**. → *Send it to me; it isn't secret.*
+4. **Budgets:** search **Budgets** → you'll see your zero-spend budget, leave it → **Create budget** → *Use a template* → **Monthly cost budget** → name `fet-monthly` → amount **10** USD → your email → **Create budget**.
+5. **MFA on root:** account name (top right) → **Security credentials** → **Assign MFA device** → Authenticator app → follow the prompts.
 
-**Send back:** "AWS safe".
+**Send back:** your Account ID + "AWS basics done".
 
 ---
 
-## 4. AWS RDS: the database (15 min to click, about 10 min to provision)
+## 3. RDS PostgreSQL: the database (15 min of clicks, about 10 min to provision)
+> ⚠️ Choose the engine named **PostgreSQL**, **not "Aurora (PostgreSQL Compatible)"**. Aurora bills per hour of capacity and isn't the free db.t4g.micro. Don't use "Easy create" either; it picks Aurora by default.
+>
+> **Region:** use one region for the database **and** the Lambda function. London (eu-west-2) or Stockholm (eu-north-1) both work. Just keep them the same.
+
 1. Search **RDS** → **Create database**.
-2. **Standard create**. Engine: **PostgreSQL**. Engine version: the newest **16.x or 17.x**.
-3. Templates: **Free tier** (if not shown, choose *Sandbox* or *Dev/Test*).
-4. Settings:
+2. **Standard create** → Engine type: **PostgreSQL** (the elephant logo, *not* Aurora) → Engine version: the newest **17.x** (or 16.x).
+3. Templates: **Free tier** (if not listed, pick *Sandbox* or *Dev/Test*).
+4. **Settings**
    - DB instance identifier: `fet-portal-db`
    - Master username: `fetadmin`
-   - Credentials management: **Self managed**. Type a strong password (20+ characters, letters and numbers, **no** `@ / " '` characters). **Save it in your password manager.**
-5. Instance configuration: **db.t4g.micro** (or db.t3.micro).
-6. Storage: gp3, **20 GB**. *Untick* "Enable storage autoscaling".
-7. Connectivity:
-   - Compute resource: *Don't connect to an EC2 compute resource*
-   - **Public access: Yes** (App Runner reaches the database over the internet, protected by the password and SSL; we can tighten this later)
-   - VPC security group: **Create new**, name `fet-db-sg`
-8. **Additional configuration** (scroll down, expand):
-   - **Initial database name: `fetportal`** (don't skip this)
-   - Backup retention: 7 days
-9. Click **Create database**. Wait until the status says **Available**.
-10. Open `fet-portal-db` → **Connectivity & security** tab → click the security group `fet-db-sg` → **Inbound rules** → **Edit inbound rules** → the PostgreSQL rule: Source = **Anywhere-IPv4 (0.0.0.0/0)** → **Save rules**.
+   - Credentials management: **Self managed** → type a strong password (24+ characters, letters and numbers only, **no** `@ / : " ' ?`). **Save it in your password manager.**
+5. **Instance configuration:** **db.t4g.micro**
+6. **Storage:** General Purpose SSD, **20 GiB**. Expand *Additional storage configuration* → **untick "Enable storage autoscaling"**.
+7. **Connectivity**
+   - Compute resource: **Don't connect to an EC2 compute resource**
+   - **Public access: Yes** (the Lambda API reaches the database over the internet, protected by the password and SSL)
+   - VPC security group: **Create new** → name `fet-db-sg`
+8. **Database authentication:** Password authentication.
+9. **Monitoring:** untick *Performance Insights* if shown (keeps it free).
+10. **Additional configuration** (scroll down and expand it):
+    - **Initial database name: `fetportal`** ← don't skip this
+    - Backup retention: **7 days**
+    - Tick **Enable deletion protection**
+11. **Create database**. Wait until Status = **Available**.
+12. Open `fet-portal-db` → **Connectivity & security** → click the **VPC security group** link (`fet-db-sg`) → **Inbound rules** tab → **Edit inbound rules** → on the PostgreSQL rule set Source = **Anywhere-IPv4** (`0.0.0.0/0`) → **Save rules**.
 
-**Send back:** the **Endpoint** (looks like `fet-portal-db.xxxx.eu-west-2.rds.amazonaws.com`). Not the password.
-
----
-
-## 5. Gmail: sending emails as you (5 min)
-1. https://myaccount.google.com/security → make sure **2-Step Verification** is **On**.
-2. https://myaccount.google.com/apppasswords → App name `FET Portal` → **Create**.
-3. Copy the 16-character password into your password manager. You'll paste it into AWS in step 6, not into the chat.
-
-Note: Gmail allows about 500 emails per day, which is plenty for a cohort. If the bloc grows past that, we can switch to Amazon SES.
-
-**Send back:** "gmail done" and **which Gmail address** it's for.
+**Send back:** the **Endpoint** (e.g. `fet-portal-db.abc123xyz.eu-west-2.rds.amazonaws.com`). Never the password.
 
 ---
 
-## 6. AWS App Runner: the API (I'll tell you when; the backend code must be pushed first)
-1. Search **App Runner** → **Create service**.
-2. Source: **Source code repository** → **Add new** GitHub connection → install the AWS Connector app on `fet-ai-robotics-portal` only.
-3. Repository `fet-ai-robotics-portal`, branch `main`, **Source directory `/api`**. Deployment trigger: **Automatic**.
-4. Configure build: **Use a configuration file** (I include `apprunner.yaml`).
-5. Service name `fet-portal-api`. CPU **0.25 vCPU**, memory **0.5 GB**.
-6. **Environment variables** (Add each one; this is where your secrets go):
+## 4. Gmail App Password (5 min)
+1. https://myaccount.google.com/security → **2-Step Verification** must be **On**.
+2. https://myaccount.google.com/apppasswords → App name `FET Portal` → **Create** → copy the 16 characters (no spaces) into your password manager.
 
-| Name | Value |
+**Send back:** which **Gmail address** it's for. (About 500 emails/day limit, plenty for the cohort.)
+
+---
+
+## 5. Lambda: the API function (10 min; do it now, the code arrives later)
+1. Search **Lambda** (region London) → **Create function** → **Author from scratch**
+   - Function name: `fet-portal-api`
+   - Runtime: **Node.js 22.x**
+   - Architecture: **arm64**
+   - Permissions: leave the default (*Create a new role with basic Lambda permissions*)
+   - **Create function**
+2. **Configuration** tab → **General configuration** → **Edit** → Memory **512 MB**, Timeout **0 min 30 sec** → **Save**.
+3. **Configuration** → **Function URL** → **Create function URL** → Auth type: **NONE** → **leave "Configure CORS" unticked** (the code handles CORS) → **Save**. Copy the **Function URL**.
+4. **Configuration** → **Environment variables** → **Edit** → **Add environment variable** for each:
+
+| Key | Value |
 |---|---|
 | `DATABASE_URL` | `postgresql://fetadmin:YOUR_DB_PASSWORD@YOUR_RDS_ENDPOINT:5432/fetportal?sslmode=require` |
-| `JWT_SECRET` | any long random string (64+ characters) |
+| `JWT_SECRET` | a long random string. Generate one in PowerShell with: `[Convert]::ToBase64String((1..48 \| % {Get-Random -Max 256}))` |
 | `SMTP_USER` | your Gmail address |
-| `SMTP_PASS` | the 16-character Gmail App Password (no spaces) |
+| `SMTP_PASS` | the 16-character App Password |
 | `MAIL_FROM_NAME` | `AI & Robotics Bloc` |
-| `FRONTEND_URL` | your Vercel URL from step 2 |
-| `ADMIN_EMAILS` | your email (comma-separate extra admins) |
+| `FRONTEND_URL` | your Vercel URL (step 7). Put `http://localhost:3000` for now and update it later |
+| `ADMIN_EMAILS` | your login email. You'll be the first admin and can add others from the admin console |
 
-7. Health check: HTTP, path `/health`.
-8. **Create & deploy**. Wait for **Running**.
+   → **Save**.
 
-**Send back:** the App Runner **Default domain** (e.g. `https://xxxx.eu-west-2.awsapprunner.com`).
-
-If App Runner says it isn't available for your account, tell me and we'll use **Lightsail Containers** instead (same idea, about $7/month).
+**Send back:** the **Function URL** (it isn't secret).
 
 ---
 
-## 7. Connect the frontend to the API (2 min)
-Vercel → your project → **Settings → Environment Variables**:
+## 6. Let GitHub deploy to Lambda without keys (OIDC, 10 min)
+**6a. Identity provider (once per account)**
+1. Search **IAM** → left menu **Identity providers** → **Add provider**
+2. Provider type: **OpenID Connect**
+3. Provider URL: `https://token.actions.githubusercontent.com`
+4. Audience: `sts.amazonaws.com`
+5. **Add provider**
+
+**6b. Deploy role**
+1. IAM → **Roles** → **Create role** → Trusted entity: **Web identity**
+2. Identity provider: `token.actions.githubusercontent.com` · Audience: `sts.amazonaws.com`
+3. GitHub organization: `shazdtechbro` · GitHub repository: `fet-ai-robotics-portal` · GitHub branch: `main` → **Next**
+4. Skip adding managed permissions → **Next** → Role name: `github-deploy-fet-portal` → **Create role**
+5. Open the new role → **Add permissions** → **Create inline policy** → **JSON** tab → paste this, replacing `ACCOUNT_ID` with your 12-digit ID:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"],
+    "Resource": "arn:aws:lambda:eu-west-2:ACCOUNT_ID:function:fet-portal-api"
+  }]
+}
+```
+6. **Next** → name `deploy-fet-portal-api` → **Create policy**.
+
+**6c. GitHub secrets** (repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**)
 
 | Name | Value |
 |---|---|
-| `NEXT_PUBLIC_API_URL` | the App Runner URL from step 6 |
-| `NEXT_PUBLIC_SITE_URL` | your Vercel URL |
+| `AWS_DEPLOY_ROLE_ARN` | the role's ARN, e.g. `arn:aws:iam::123456789012:role/github-deploy-fet-portal` |
+| `DATABASE_URL` | the same value as in Lambda (used only to run database migrations during deploy) |
 
-Then **Deployments → ⋯ → Redeploy**.
+**Send back:** "OIDC done".
+
+---
+
+## 7. Vercel: the frontend (5 min, can do now)
+1. https://vercel.com → **Add New… → Project** → import `fet-ai-robotics-portal`
+2. **Root Directory** → **Edit** → `web` → Continue. Framework: Next.js (auto).
+3. **Deploy**.
+4. When the API is live: **Settings → Environment Variables** → add `NEXT_PUBLIC_API_URL` = the Lambda Function URL, and `NEXT_PUBLIC_SITE_URL` = your Vercel URL → **Deployments → ⋯ → Redeploy**.
+5. Then go back to Lambda → Environment variables → set `FRONTEND_URL` to the Vercel URL.
+
+**Send back:** the Vercel URL.
 
 ---
 
 ## Assets and info I still need
-1. **WhatsApp group invite link** (for the "Join the group" button)
-2. **Official FET or bloc logo** (SVG or PNG), if one exists
-3. **Admin emails:** who besides you can access the admin console
-4. **Real FET social links** (Instagram, X, LinkedIn); only shown if real
-5. **Certificate signatory:** confirm "Sanni Shazily Oladipupo, Bloc Head", or add a co-signer
-6. *(Optional)* Real opportunities to publish at launch. Otherwise you'll post them from the admin console.
-7. *(Optional)* Week 1 badge regenerated without the sparkle stars
-8. *(Optional)* A custom domain (e.g. `ai.fetunilag.com`) if you own one
-9. **Weeks 1–2 content** once the curriculum is final (due Wed 2 Dec). You'll upload it as JSON from the admin console, which shows you the exact format.
+1. **WhatsApp group invite link**
+2. Official **FET or bloc logo** (SVG/PNG), if one exists
+3. Real **FET social links** (only real ones are shown)
+4. *(Optional)* launch opportunities, the Week 1 badge without sparkles, a custom domain
+5. Certificate signatories and their transparent-PNG signatures: you'll upload these yourself in **Admin → Certificate**
 
-## Rough monthly cost
-- Vercel Hobby: free
-- RDS db.t4g.micro: free for the first 12 months on a new account (free-tier credits), about $15/month afterwards
-- App Runner 0.25 vCPU / 0.5 GB: about $5–10/month at this traffic
-- Gmail SMTP: free
+## Expected cost
+| Item | Cost |
+|---|---|
+| Vercel Hobby | free |
+| Lambda | within the free monthly usage at cohort scale |
+| RDS db.t4g.micro + 20 GB | covered by the Free plan credits; a small monthly charge on the Paid plan (comes out of remaining credits first) |
+| Gmail SMTP | free |

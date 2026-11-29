@@ -97,10 +97,23 @@ export function Art({ src, alt = "", className, float, sizes = "240px", priority
 }
 
 /* ---------------- Avatar ---------------- */
-export function Avatar({ avatar, size = 40, ring, className }: { avatar: string; size?: number; ring?: boolean; className?: string }) {
-  const a = AVATARS[avatar] ?? AVATARS.robot;
+/**
+ * Students choose their own avatar; the system never assigns a human portrait.
+ * "initials" (or any unknown key) renders a neutral monogram from the student's name.
+ */
+export function Avatar({ avatar, name, size = 40, ring, className }: { avatar: string; name?: string; size?: number; ring?: boolean; className?: string }) {
+  const a = AVATARS[avatar];
+  const box = cn("relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full", ring && "ring-[3px] ring-surface", className);
+  if (!a) {
+    const ini = (name ?? "").split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "?";
+    return (
+      <span className={cn(box, "bg-primary-soft font-medium text-on-primary-soft")} style={{ width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.38)) }} title={name} aria-label={name}>
+        {ini}
+      </span>
+    );
+  }
   return (
-    <span className={cn("relative inline-block shrink-0 overflow-hidden rounded-full", ring && "ring-[3px] ring-surface", className)} style={{ width: size, height: size }} title={a.label}>
+    <span className={box} style={{ width: size, height: size }} title={a.label}>
       <Image src={a.src} alt={a.label} width={size * 2} height={size * 2} sizes={`${size * 2}px`} className="h-full w-full object-cover" draggable={false} />
     </span>
   );

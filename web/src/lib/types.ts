@@ -64,14 +64,41 @@ export interface WeekContent {
   updatedAt: string;
 }
 
-export interface Trivia {
+export interface TriviaSettings {
+  secondsPerQuestion: number;
+  attemptsAllowed: number; // 1 = one shot; best attempt counts when > 1
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  revealAnswers: boolean; // show correct answers in the review after finishing
+  pointsPerCorrect: number;
+  speedBonus: number; // max extra points per correct answer for speed (0 = off)
+}
+
+export interface Trivia extends TriviaSettings {
   week: number;
   title: string;
-  secondsPerQuestion: number;
   opensAt: string; // ISO
   closesAt: string; // ISO
   questions: Question[];
   updatedAt: string;
+}
+
+export interface Signatory {
+  id: string;
+  name: string;
+  title: string;
+  signature?: string; // image URL or data URL (transparent PNG)
+}
+
+export interface CertificateSettings {
+  heading: string; // "Certificate of Completion"
+  programme: string;
+  body: string; // supports {{name}} {{programme}} {{cohort}}
+  cohort: string;
+  issuer: string;
+  logo?: string; // image URL or data URL
+  signatories: Signatory[]; // 1-3
+  passWeeks: number; // weeks that must be complete to unlock
 }
 
 export interface WeekProgress {
@@ -96,6 +123,7 @@ export interface Submission {
 
 export interface TriviaAttempt {
   userId: string;
+  answers?: (number | null)[];
   week: number;
   correct: number;
   total: number;
@@ -137,6 +165,8 @@ export interface EmailLog {
 
 export interface Db {
   users: User[];
+  adminInvites: string[]; // emails that become admins when they sign up
+  certificate: CertificateSettings;
   weeks: WeekContent[];
   trivia: Trivia[];
   progress: Record<string, Record<number, WeekProgress>>; // userId -> week -> progress
@@ -146,4 +176,5 @@ export interface Db {
   spotlights: Spotlight[];
   emails: EmailLog[];
   savedOpportunities: Record<string, string[]>; // userId -> opportunity ids
+  attemptCounts?: Record<string, number>; // "userId:week" -> attempts used
 }

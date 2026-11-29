@@ -60,7 +60,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-auto flex flex-col items-center gap-3">
           <Link href="/app/profile" aria-label="Profile" className={cn("rounded-full", path.startsWith("/app/profile") && "ring-2 ring-primary ring-offset-2 ring-offset-canvas")}>
-            <Avatar avatar={me.avatar} size={40} />
+            <Avatar avatar={me.avatar} name={me.name} size={40} />
           </Link>
           <button onClick={() => { actions.logout(); router.push("/"); }} className="grid size-10 place-items-center rounded-full text-ink-2 hover:bg-black/[0.05]" aria-label="Log out" title="Log out">
             <LogOut className="size-5" strokeWidth={1.75} />
@@ -79,7 +79,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
                 <span className="block font-medium tabular-nums">{xp.toLocaleString()} XP</span>
                 <span className="hidden text-xs text-muted sm:block">{me.name}</span>
               </Link>
-              <Link href="/app/profile" aria-label="Profile" className="lg:hidden"><Avatar avatar={me.avatar} size={36} /></Link>
+              <Link href="/app/profile" aria-label="Profile" className="lg:hidden"><Avatar avatar={me.avatar} name={me.name} size={36} /></Link>
             </div>
           </div>
         </header>

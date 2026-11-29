@@ -8,7 +8,8 @@ import { AuthShell } from "@/components/auth-shell";
 import { Avatar, Button, Field, Input } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { actions, useDb } from "@/lib/store";
-import { AVATARS, AVATAR_KEYS } from "@/lib/assets";
+import { AVATARS } from "@/lib/assets";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { cn, normalisePhone } from "@/lib/utils";
 
 const LEVELS = ["100L", "200L", "300L", "400L", "500L", "Postgraduate"];
@@ -17,7 +18,7 @@ export default function SignupPage() {
   const router = useRouter();
   const db = useDb();
   const [step, setStep] = useState(0);
-  const [f, setF] = useState({ name: "", email: "", password: "", whatsapp: "", department: "", level: "", avatar: "robot" });
+  const [f, setF] = useState({ name: "", email: "", password: "", whatsapp: "", department: "", level: "", avatar: "initials" });
   const [err, setErr] = useState<Record<string, string>>({});
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -62,7 +63,7 @@ export default function SignupPage() {
       <p className="mt-2 text-muted">
         {step === 0 && <>Already a member? <Link href="/login" className="font-medium text-primary">Log in</Link></>}
         {step === 1 && "Your WhatsApp number lets the bloc team reach you with updates and support."}
-        {step === 2 && "This is how you'll show up on leaderboards. You can change it anytime."}
+        {step === 2 && "This is how you'll appear on leaderboards. Choose what represents you, or keep your initials. You can change it anytime."}
       </p>
 
       <form onSubmit={(e) => { e.preventDefault(); next(); }} className="mt-8 space-y-4">
@@ -95,17 +96,11 @@ export default function SignupPage() {
         )}
         {step === 2 && (
           <div>
-            <div className="mb-6 flex flex-col items-center">
-              <Avatar avatar={f.avatar} size={112} />
-              <div className="mt-3 font-display text-lg font-medium">{AVATARS[f.avatar].label}</div>
+            <div className="mb-8 flex items-center gap-4">
+              <Avatar avatar={f.avatar} name={f.name} size={80} />
+              <p className="text-sm text-ink-2">{f.avatar === "initials" ? "Your initials are used until you pick something else." : AVATARS[f.avatar]?.label}</p>
             </div>
-            <div className="grid grid-cols-4 gap-3 sm:gap-4">
-              {AVATAR_KEYS.map((k) => (
-                <button type="button" key={k} onClick={() => setF({ ...f, avatar: k })} className={cn("grid place-items-center rounded-full p-1 transition", f.avatar === k ? "ring-[3px] ring-primary" : "ring-0 hover:scale-105")} aria-label={AVATARS[k].label}>
-                  <Avatar avatar={k} size={64} />
-                </button>
-              ))}
-            </div>
+            <AvatarPicker value={f.avatar} name={f.name} onChange={(k) => setF({ ...f, avatar: k })} />
           </div>
         )}
         <div className="flex gap-3 pt-2">

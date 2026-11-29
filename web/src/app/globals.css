@@ -90,3 +90,13 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Certificate printing: A4 landscape, certificate only */
+@media print {
+  @page { size: A4 landscape; margin: 0; }
+  body { background: #fff; }
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: fixed; inset: 0; display: grid; place-items: center; }
+  .print-area > * { width: 297mm; }
+}

@@ -1,5 +1,4 @@
-import type { Db, Opportunity, Question, Submission, TriviaAttempt, User, WeekContent, WeekProgress } from "./types";
-import { AVATAR_KEYS } from "./assets";
+import type { CertificateSettings, Db, Opportunity, Question, Submission, TriviaAttempt, TriviaSettings, User, WeekContent, WeekProgress } from "./types";
 
 export const PROGRAM = {
   name: "AI & Robotics Bloc",
@@ -20,6 +19,11 @@ export const JOURNEY = [
   { week: 7, phase: "Build", title: "Build or improve a small project" },
   { week: 8, phase: "Share", title: "Share what you learned & reflect" },
 ];
+
+// Demo dates are relative to "now" so relative times ("2d ago", "5 days left") always read correctly.
+const DAY = 86400000;
+const ago = (days: number, hour = 12) => { const d = new Date(Date.now() - days * DAY); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
+const inDays = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
 
 // Deterministic PRNG so the demo looks the same on every load
 function rng(seed: number) {
@@ -67,11 +71,11 @@ const WEEK1: WeekContent = {
     type: "explain",
     title: "Explain AI to your younger sibling",
     instructions: "In 150–250 words, explain what AI is to a 12-year-old using one example from everyday life in Lagos. Avoid jargon. Submit your text and (optionally) a link if you posted it anywhere.",
-    dueDate: "2026-12-13",
+    dueDate: inDays(2),
     submission: "text+link",
   },
   published: true,
-  updatedAt: "2026-12-05T10:00:00+01:00",
+  updatedAt: ago(9),
 };
 
 const WEEK2: WeekContent = {
@@ -103,11 +107,11 @@ const WEEK2: WeekContent = {
     type: "post",
     title: "Spot AI in the wild",
     instructions: "Post on LinkedIn, X or Instagram about one AI system you use daily and one risk it carries. Tag #FETAIBloc. Submit the post link and a one-line summary.",
-    dueDate: "2026-12-20",
+    dueDate: inDays(6),
     submission: "text+link",
   },
   published: true,
-  updatedAt: "2026-12-12T10:00:00+01:00",
+  updatedAt: ago(2),
 };
 
 const NAMES = [
@@ -118,6 +122,26 @@ const NAMES = [
 const DEPTS = ["Computer Science", "Electrical Engineering", "Mechanical Engineering", "Mathematics", "Systems Engineering", "Physics", "Economics", "Mass Communication", "Biochemistry", "Architecture"];
 const LEVELS = ["100L", "200L", "300L", "400L", "500L"];
 
+export const DEFAULT_TRIVIA_SETTINGS: TriviaSettings = {
+  secondsPerQuestion: 20,
+  attemptsAllowed: 1,
+  shuffleQuestions: true,
+  shuffleOptions: false,
+  revealAnswers: true,
+  pointsPerCorrect: 100,
+  speedBonus: 50,
+};
+
+export const DEFAULT_CERTIFICATE: CertificateSettings = {
+  heading: "Certificate of Completion",
+  programme: "AI & Robotics Bloc Learning Programme",
+  body: "This certifies that {{name}} has successfully completed the eight-week {{programme}}, covering AI foundations, how AI systems work, robotics and sensors, and a practical build project.",
+  cohort: "Cohort 1 · 2026/2027",
+  issuer: "Forum for Emerging Technology, University of Lagos",
+  signatories: [{ id: "sig_1", name: "Sanni Shazily Oladipupo", title: "Bloc Head, AI & Robotics" }],
+  passWeeks: 6,
+};
+
 export const ADMIN_ID = "u_admin";
 export const DEMO_STUDENT_ID = "u_1";
 
@@ -125,7 +149,7 @@ function seedUsers(): User[] {
   const r = rng(7);
   const admin: User = {
     id: ADMIN_ID, name: "Sanni Shazily Oladipupo", email: "admin@fet.unilag", whatsapp: "+2348000000000",
-    department: "Bloc Head", level: "Lead", avatar: "robot", role: "admin", joinedAt: "2026-11-01T09:00:00+01:00",
+    department: "Bloc Head", level: "Lead", avatar: "initials", role: "admin", joinedAt: ago(30, 9),
   };
   const students = NAMES.map((name, i): User => {
     const [first, last] = name.split(" ");
@@ -136,10 +160,11 @@ function seedUsers(): User[] {
       whatsapp: `+234${["803", "806", "813", "816", "703", "706", "810", "814", "903", "906"][i % 10]}${String(Math.floor(r() * 9_000_000) + 1_000_000)}`,
       department: DEPTS[Math.floor(r() * DEPTS.length)],
       level: LEVELS[Math.floor(r() * LEVELS.length)],
-      avatar: AVATAR_KEYS[i % AVATAR_KEYS.length],
+      // Demo data never guesses identity: initials or a character only. Real students pick their own.
+      avatar: ["initials", "initials", "robot", "initials", "owl", "initials", "alien", "initials", "fox", "initials", "cat", "initials"][i % 12],
       role: "student",
       bio: i === 0 ? "Curious about robots that help farmers. Learning Python." : undefined,
-      joinedAt: new Date(Date.UTC(2026, 10, 28, 10 + (i % 8), i * 3)).toISOString(),
+      joinedAt: ago(14 - (i % 4), 10 + (i % 8)),
     };
   });
   return [admin, ...students];
@@ -158,13 +183,13 @@ function seedActivity(users: User[]) {
         readingsDone: engagement > 0.3 ? [0, 1] : [0],
         videosDone: engagement > 0.4 ? [0, 1] : engagement > 0.25 ? [0] : [],
         assessmentScore: engagement > 0.35 ? [50, 75, 75, 100][Math.floor(r() * 4)] : undefined,
-        assessmentAt: "2026-12-09T19:00:00+01:00",
+        assessmentAt: ago(1 + Math.floor(r() * 6), 19),
       };
       if (engagement > 0.45) {
         submissions.push({
           id: `s_${u.id}_1`, userId: u.id, week: 1, type: "explain",
           text: "AI is like a very fast student that learns from examples. When you open Google Maps in Lagos traffic, it has studied millions of trips to guess how long Third Mainland Bridge will take…",
-          submittedAt: new Date(Date.UTC(2026, 11, 10 + (i % 3), 15, i)).toISOString(),
+          submittedAt: ago(1 + (i % 4), 15),
           status: engagement > 0.7 ? "reviewed" : "pending",
           score: engagement > 0.7 ? 7 + Math.floor(r() * 4) : undefined,
           feedback: engagement > 0.7 ? "Clear and relatable example. Nice work!" : undefined,
@@ -174,7 +199,7 @@ function seedActivity(users: User[]) {
         const total = 8;
         const correct = Math.min(total, Math.max(2, Math.round(engagement * total + (r() - 0.5) * 2)));
         const timeMs = Math.round((60 + r() * 90) * 1000);
-        attempts.push({ userId: u.id, week: 1, correct, total, timeMs, points: triviaPoints(correct, total, timeMs, 20), at: "2026-12-12T20:00:00+01:00" });
+        attempts.push({ userId: u.id, week: 1, correct, total, timeMs, points: triviaPoints(correct, total, timeMs, 20), at: ago(1 + (i % 3), 20) });
       }
     }
     if (engagement > 0.6 && i !== 0) {
@@ -186,19 +211,19 @@ function seedActivity(users: User[]) {
   return { progress, submissions, attempts };
 }
 
-/** Points: 100 per correct answer + up to 50 speed bonus per correct answer. */
-export function triviaPoints(correct: number, total: number, timeMs: number, secondsPerQ: number) {
+/** Points: pointsPerCorrect per correct answer + up to speedBonus per correct answer for speed. */
+export function triviaPoints(correct: number, total: number, timeMs: number, secondsPerQ: number, pointsPerCorrect = 100, speedBonus = 50) {
   const maxMs = total * secondsPerQ * 1000;
   const speed = Math.max(0, 1 - timeMs / maxMs);
-  return Math.round(correct * 100 + correct * 50 * speed);
+  return Math.round(correct * pointsPerCorrect + correct * speedBonus * speed);
 }
 
 const OPPS: Opportunity[] = [
-  { id: "o1", title: "Google Developer Student Clubs Lead 2027", org: "Google for Developers", type: "Competition", location: "Remote · Nigeria", deadline: "2027-01-15", link: "https://developers.google.com/community/gdsc", description: "Lead a developer community on campus, get mentorship from Google and run hands-on workshops.", tags: ["Leadership", "Community"], postedAt: "2026-12-01T10:00:00+01:00", featured: true },
-  { id: "o2", title: "Data Science Nigeria AI Bootcamp", org: "Data Science Nigeria", type: "Course", location: "Lagos · Hybrid", deadline: "2026-12-30", link: "https://www.datasciencenigeria.org/", description: "An intensive bootcamp on machine learning foundations with Nigerian datasets.", tags: ["Machine Learning", "Free"], postedAt: "2026-12-02T10:00:00+01:00" },
-  { id: "o3", title: "Robotics Hackathon: Smart Farming", org: "FET UNILAG", type: "Hackathon", location: "UNILAG Main Auditorium", deadline: "2027-01-24", link: "https://example.com/fet-hackathon", description: "48 hours to prototype a sensor-driven solution for Nigerian farmers. Teams of 3–5.", tags: ["Robotics", "Prizes"], postedAt: "2026-12-03T10:00:00+01:00", featured: true },
-  { id: "o4", title: "AI Research Internship", org: "Lagos AI Lab", type: "Internship", location: "Yaba, Lagos", deadline: "2027-02-01", link: "https://example.com/internship", description: "3-month paid internship for 300L+ students interested in computer vision.", tags: ["Paid", "Computer Vision"], postedAt: "2026-12-04T10:00:00+01:00" },
-  { id: "o5", title: "MTN Foundation Science & Tech Scholarship", org: "MTN Foundation", type: "Scholarship", location: "Nationwide", deadline: "2027-01-10", link: "https://www.mtnonline.com/foundation/", description: "Scholarship for 200L+ students in STEM courses at Nigerian public universities.", tags: ["Funding", "STEM"], postedAt: "2026-12-05T10:00:00+01:00" },
+  { id: "o1", title: "Google Developer Student Clubs Lead 2027", org: "Google for Developers", type: "Competition", location: "Remote · Nigeria", deadline: inDays(47), link: "https://developers.google.com/community/gdsc", description: "Lead a developer community on campus, get mentorship from Google and run hands-on workshops.", tags: ["Leadership", "Community"], postedAt: ago(6), featured: true },
+  { id: "o2", title: "Data Science Nigeria AI Bootcamp", org: "Data Science Nigeria", type: "Course", location: "Lagos · Hybrid", deadline: inDays(21), link: "https://www.datasciencenigeria.org/", description: "An intensive bootcamp on machine learning foundations with Nigerian datasets.", tags: ["Machine Learning", "Free"], postedAt: ago(5) },
+  { id: "o3", title: "Robotics Hackathon: Smart Farming", org: "FET UNILAG", type: "Hackathon", location: "UNILAG Main Auditorium", deadline: inDays(56), link: "https://example.com/fet-hackathon", description: "48 hours to prototype a sensor-driven solution for Nigerian farmers. Teams of 3–5.", tags: ["Robotics", "Prizes"], postedAt: ago(4), featured: true },
+  { id: "o4", title: "AI Research Internship", org: "Lagos AI Lab", type: "Internship", location: "Yaba, Lagos", deadline: inDays(64), link: "https://example.com/internship", description: "3-month paid internship for 300L+ students interested in computer vision.", tags: ["Paid", "Computer Vision"], postedAt: ago(3) },
+  { id: "o5", title: "MTN Foundation Science & Tech Scholarship", org: "MTN Foundation", type: "Scholarship", location: "Nationwide", deadline: inDays(12), link: "https://www.mtnonline.com/foundation/", description: "Scholarship for 200L+ students in STEM courses at Nigerian public universities.", tags: ["Funding", "STEM"], postedAt: ago(2) },
 ];
 
 export function seedDb(): Db {
@@ -206,12 +231,15 @@ export function seedDb(): Db {
   const { progress, submissions, attempts } = seedActivity(users);
   return {
     users,
+    adminInvites: [],
+    certificate: DEFAULT_CERTIFICATE,
     weeks: [WEEK1, WEEK2],
     trivia: [
       {
-        week: 1, title: "Week 1 Speed Round", secondsPerQuestion: 20,
-        opensAt: "2026-11-28T18:00:00+01:00", closesAt: "2027-01-31T23:59:00+01:00",
-        updatedAt: "2026-12-05T10:00:00+01:00",
+        ...DEFAULT_TRIVIA_SETTINGS,
+        week: 1, title: "Week 1 Speed Round",
+        opensAt: ago(3, 18), closesAt: new Date(Date.now() + 4 * DAY).toISOString(),
+        updatedAt: ago(4),
         questions: [
           q("t1", "What does AI stand for?", ["Automatic Internet", "Artificial Intelligence", "Advanced Integration", "Applied Information"], 1),
           q("t2", "Which of these learns from examples?", ["A light switch", "Machine learning model", "A printed book", "A ruler"], 1),

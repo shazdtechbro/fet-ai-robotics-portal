@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Check, ChevronRight, Timer } from "lucide-react";
 import { Art, Avatar, ButtonLink, Progress, SectionTitle } from "@/components/ui";
 import { useDb, useMe } from "@/lib/store";
+import { useNow } from "@/lib/use-now";
 import { leaderboard, level, overallProgress, userXp, weekCompletion } from "@/lib/stats";
 import { WEEK_BADGE } from "@/lib/assets";
 import { cn, daysUntil, firstName, fmtDate } from "@/lib/utils";
@@ -23,7 +24,7 @@ export default function StudentHome() {
   const current = weeks.find((w) => !weekCompletion(db, me.id, w).complete) ?? weeks.at(-1);
   const cc = current ? weekCompletion(db, me.id, current) : null;
 
-  const now = Date.now();
+  const now = useNow();
   const openTrivia = db.trivia.find((t) => new Date(t.opensAt).getTime() <= now && new Date(t.closesAt).getTime() > now && !db.attempts.some((a) => a.userId === me.id && a.week === t.week));
   const spotlight = [...db.spotlights].sort((a, b) => b.week - a.week)[0];
   const spotUser = spotlight && db.users.find((u) => u.id === spotlight.userId);
@@ -119,7 +120,7 @@ export default function StudentHome() {
           <section>
             <SectionTitle>Spotlight</SectionTitle>
             <div className="flex items-start gap-4">
-              <Avatar avatar={spotUser.avatar} size={64} />
+              <Avatar avatar={spotUser.avatar} name={spotUser.name} size={64} />
               <div>
                 <div className="text-sm font-medium text-accent-deep">{spotlight.title} · Week {spotlight.week}</div>
                 <div className="mt-1 font-display text-title-lg font-medium">{spotUser.name}</div>
@@ -137,7 +138,7 @@ export default function StudentHome() {
             {board.slice(0, 3).map((r) => (
               <li key={r.user.id} className="flex items-center gap-3 py-3">
                 <span className="w-5 text-center text-sm font-medium tabular-nums text-muted">{r.rank}</span>
-                <Avatar avatar={r.user.avatar} size={36} />
+                <Avatar avatar={r.user.avatar} name={r.user.name} size={36} />
                 <span className="flex-1 truncate">{r.user.id === me.id ? "You" : r.user.name}</span>
                 <span className="text-sm tabular-nums text-ink-2">{r.xp.toLocaleString()} XP</span>
               </li>
@@ -145,7 +146,7 @@ export default function StudentHome() {
             {myRank && myRank > 3 && (
               <li className="flex items-center gap-3 py-3">
                 <span className="w-5 text-center text-sm font-medium tabular-nums text-primary">{myRank}</span>
-                <Avatar avatar={me.avatar} size={36} />
+                <Avatar avatar={me.avatar} name={me.name} size={36} />
                 <span className="flex-1 truncate font-medium">You</span>
                 <span className="text-sm tabular-nums text-ink-2">{xp.toLocaleString()} XP</span>
               </li>

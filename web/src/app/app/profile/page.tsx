@@ -8,7 +8,7 @@ import { Avatar, Button, Field, Input, PageHeader, Progress, SectionTitle, Selec
 import { toast } from "@/components/ui/toast";
 import { actions, useDb, useMe } from "@/lib/store";
 import { level, overallProgress, userXp, weekCompletion } from "@/lib/stats";
-import { AVATARS, AVATAR_KEYS } from "@/lib/assets";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { JOURNEY } from "@/lib/mock";
 import { cn, fmtPhone, normalisePhone } from "@/lib/utils";
 
@@ -48,7 +48,7 @@ export default function ProfilePage() {
 
       <section className="flex items-center gap-4">
         <button onClick={() => setPicker(true)} className="group relative rounded-full" aria-label="Change avatar">
-          <Avatar avatar={me.avatar} size={80} />
+          <Avatar avatar={me.avatar} name={me.name} size={80} />
         </button>
         <div className="min-w-0">
           <div className="font-display text-title-lg font-medium">{me.name}</div>
@@ -113,19 +113,7 @@ export default function ProfilePage() {
       </div>
 
       <Sheet open={picker} onClose={() => setPicker(false)} title="Choose your avatar">
-        <div className="grid grid-cols-4 gap-4">
-          {AVATAR_KEYS.map((k) => (
-            <button
-              key={k}
-              onClick={() => { actions.updateProfile(me.id, { avatar: k }); setPicker(false); toast("Avatar updated"); }}
-              aria-label={AVATARS[k].label}
-              aria-pressed={me.avatar === k}
-              className={cn("grid place-items-center rounded-full p-1", me.avatar === k ? "ring-2 ring-primary" : "hover:bg-black/[0.04]")}
-            >
-              <Avatar avatar={k} size={64} />
-            </button>
-          ))}
-        </div>
+        <AvatarPicker value={me.avatar} name={me.name} onChange={(k) => { actions.updateProfile(me.id, { avatar: k }); setPicker(false); toast("Avatar updated"); }} />
       </Sheet>
     </div>
   );

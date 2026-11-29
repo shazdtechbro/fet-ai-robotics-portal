@@ -34,6 +34,10 @@ export function level(xp: number) {
   return { lvl, into, next: 150, pct: Math.round((into / 150) * 100) };
 }
 
+export function triviaAttemptsUsed(db: Db, userId: string, week: number) {
+  return db.attemptCounts?.[userId + ":" + week] ?? (db.attempts.some((a) => a.userId === userId && a.week === week) ? 1 : 0);
+}
+
 export function overallProgress(db: Db, userId: string) {
   const published = db.weeks.filter((w) => w.published);
   const per = published.map((w) => weekCompletion(db, userId, w));
@@ -41,8 +45,9 @@ export function overallProgress(db: Db, userId: string) {
   const totalSteps = per.reduce((a, b) => a + b.total, 0);
   const doneSteps = per.reduce((a, b) => a + b.done, 0);
   // Certificate is measured against the full programme length
-  const certPct = Math.round((completedWeeks / PROGRAM.weeks) * 100);
-  return { completedWeeks, publishedWeeks: published.length, pct: totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0, certPct, eligible: certPct >= PROGRAM.certificatePassMark };
+  const need = db.certificate?.passWeeks ?? Math.ceil((PROGRAM.certificatePassMark / 100) * PROGRAM.weeks);
+  const certPct = Math.min(100, Math.round((completedWeeks / need) * 100));
+  return { completedWeeks, publishedWeeks: published.length, pct: totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0, certPct, need, eligible: completedWeeks >= need };
 }
 
 export function lastActive(db: Db, userId: string): string | null {

@@ -48,7 +48,7 @@ export default function LeaderboardPage() {
             return (
               <li key={r.user.id} className={cn("-mx-3 flex min-h-16 items-center gap-4 rounded-xl px-3 py-3", isMe && "bg-primary/[0.06]")}>
                 <span className={cn("w-8 text-center font-display text-title tabular-nums", r.rank <= 3 ? "text-accent-deep" : "text-ink-2")}>{r.rank}</span>
-                <Avatar avatar={r.user.avatar} size={40} />
+                <Avatar avatar={r.user.avatar} name={r.user.name} size={40} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{isMe ? `${r.user.name} (you)` : r.user.name}</span>
                   <span className="block truncate text-sm text-ink-2">{r.user.department} · {r.user.level}</span>
