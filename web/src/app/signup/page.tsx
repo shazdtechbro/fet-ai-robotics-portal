@@ -22,7 +22,8 @@ export default function SignupPage() {
   const [err, setErr] = useState<Record<string, string>>({});
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
-  function next() {
+  const [busy, setBusy] = useState(false);
+  async function next() {
     const e: Record<string, string> = {};
     if (step === 0) {
       if (f.name.trim().split(" ").length < 2) e.name = "Enter your first and last name.";
@@ -38,9 +39,14 @@ export default function SignupPage() {
     setErr(e);
     if (Object.keys(e).length) return;
     if (step < 2) return setStep(step + 1);
-    actions.signup({ name: f.name.trim(), email: f.email.trim(), whatsapp: normalisePhone(f.whatsapp)!, department: f.department.trim(), level: f.level, avatar: f.avatar });
-    toast("You're in! Welcome to the bloc");
-    router.push("/app");
+    setBusy(true);
+    try {
+      const u = await actions.signup({ name: f.name.trim(), email: f.email.trim(), password: f.password, whatsapp: normalisePhone(f.whatsapp)!, department: f.department.trim(), level: f.level, avatar: f.avatar });
+      toast("You're in. Welcome to the bloc");
+      router.push(u.role === "admin" ? "/admin" : "/app");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't create your account", "error");
+    } finally { setBusy(false); }
   }
 
   const steps = ["Account", "About you", "Your avatar"];
@@ -105,7 +111,7 @@ export default function SignupPage() {
         )}
         <div className="flex gap-3 pt-2">
           {step > 0 && <Button type="button" variant="outline" size="lg" onClick={() => setStep(step - 1)} aria-label="Back"><ArrowLeft className="size-4" /></Button>}
-          <Button type="submit" size="lg" full>{step < 2 ? "Continue" : "Enter the portal"} <ArrowRight className="size-4" /></Button>
+          <Button type="submit" size="lg" full loading={busy}>{step < 2 ? "Continue" : "Enter the portal"} <ArrowRight className="size-4" /></Button>
         </div>
       </form>
     </AuthShell>

@@ -39,7 +39,7 @@ function OpportunitiesInner() {
 
   function toggleSave(id: string) {
     const was = saved.includes(id);
-    actions.toggleSaveOpportunity(me.id, id);
+    actions.toggleSaveOpportunity(me.id, id).catch(() => {});
     toast(was ? "Removed from saved" : "Saved");
   }
 

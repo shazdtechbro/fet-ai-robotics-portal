@@ -63,9 +63,8 @@ export default function CertificateAdmin() {
   async function save() {
     if (!s.heading.trim() || !s.body.trim() || s.signatories.some((x) => !x.name.trim() || !x.title.trim())) return toast("Fill in the heading, wording and every signatory's name and title", "error");
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 300));
-    try { actions.updateCertificate(s); toast("Certificate saved. All certificates use this design now."); }
-    catch { toast("Couldn't save. The images may be too large; try smaller files.", "error"); }
+    try { await actions.updateCertificate(s); toast("Certificate saved. All certificates use this design now."); }
+    catch { /* snackbar shown */ }
     setSaving(false);
   }
 

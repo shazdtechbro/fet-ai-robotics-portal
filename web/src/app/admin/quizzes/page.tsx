@@ -68,10 +68,10 @@ export default function QuizzesPage() {
     if (new Date(res.data.closesAt) <= new Date(res.data.opensAt)) { setErrors(["closesAt: must be after the opening time"]); return; }
     setErrors([]);
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 300));
-    actions.upsertTrivia(res.data);
-    setSaving(false);
-    toast(`Week ${week} trivia saved. Students see it from ${fmtDateTime(res.data.opensAt)}.`);
+    try {
+      await actions.upsertTrivia(res.data);
+      toast(`Week ${week} trivia saved. Students see it from ${fmtDateTime(res.data.opensAt)}.`);
+    } catch { /* snackbar shown */ } finally { setSaving(false); }
   }
 
   return (
@@ -181,7 +181,7 @@ export default function QuizzesPage() {
         <p className="text-ink-2">This removes the round and its {attempts.length} attempt{attempts.length === 1 ? "" : "s"} from the leaderboard. This can&apos;t be undone.</p>
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-          <Button variant="dark" onClick={() => { actions.deleteTrivia(week); setConfirmDelete(false); setD(newDraft(week)); toast("Round deleted"); }}>Delete round</Button>
+          <Button variant="dark" onClick={() => { setConfirmDelete(false); actions.deleteTrivia(week).then(() => { setD(newDraft(week)); toast("Round deleted"); }, () => {}); }}>Delete round</Button>
         </div>
       </Sheet>
     </div>

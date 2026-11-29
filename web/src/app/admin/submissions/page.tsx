@@ -34,10 +34,10 @@ function SubmissionsInner() {
   async function save() {
     if (!open) return;
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 300));
-    actions.reviewSubmission(open.id, score, feedback.trim());
+    try { await actions.reviewSubmission(open.id, score, feedback.trim()); }
+    catch { setSaving(false); return; }
     setSaving(false);
-    toast("Review saved. The student can see it now.");
+    toast("Review saved. The student can see it now and gets an email.");
     const next = pendingIds.find((id) => id !== open.id);
     router.push(next ? `/admin/submissions?id=${next}` : "/admin/submissions", { scroll: false });
   }

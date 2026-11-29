@@ -21,11 +21,13 @@ export default function SpotlightPage() {
   const top = leaderboard(db, { week: Number(week) }).slice(0, 3);
   const finalTitle = title === "custom" ? custom.trim() : title;
 
-  function save() {
+  async function save() {
     if (!userId || !finalTitle || reason.trim().length < 10) return toast("Choose a student, a title and a short reason", "error");
-    actions.setSpotlight({ week: Number(week), userId, title: finalTitle, reason: reason.trim() });
-    toast("Spotlight published on every student's home page");
-    setUserId(""); setReason("");
+    try {
+      await actions.setSpotlight({ week: Number(week), userId, title: finalTitle, reason: reason.trim() });
+      toast("Spotlight published on every student's home page");
+      setUserId(""); setReason("");
+    } catch { /* snackbar shown */ }
   }
 
   return (
@@ -61,7 +63,7 @@ export default function SpotlightPage() {
                     <div className="font-medium">{u?.name}</div>
                     <p className="text-sm text-ink-2">{s.reason}</p>
                   </div>
-                  <button onClick={() => { actions.removeSpotlight(s.week, s.title); toast("Spotlight removed"); }} className="grid size-10 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-black/[0.04]" aria-label="Remove spotlight"><Trash2 className="size-4" /></button>
+                  <button onClick={() => actions.removeSpotlight(s.week, s.title).then(() => toast("Spotlight removed"), () => {})} className="grid size-10 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-black/[0.04]" aria-label="Remove spotlight"><Trash2 className="size-4" /></button>
                 </li>
               );
             })}

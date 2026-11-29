@@ -17,6 +17,7 @@ export function weekCompletion(db: Db, userId: string, w: WeekContent) {
 }
 
 export function userXp(db: Db, userId: string) {
+  if (db.xp && db.xp[userId] != null) return db.xp[userId];
   let xp = 0;
   const prog = db.progress[userId] ?? {};
   for (const wk of Object.values(prog)) {

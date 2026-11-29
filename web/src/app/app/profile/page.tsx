@@ -36,10 +36,10 @@ export default function ProfilePage() {
     setErr(er);
     if (Object.keys(er).length) return;
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 400)); // replaced by the API call in phase 2
-    actions.updateProfile(me.id, { name: f.name.trim(), whatsapp: normalisePhone(f.whatsapp)!, department: f.department.trim(), level: f.level, bio: f.bio.trim() || undefined });
-    setSaving(false);
-    toast("Profile saved");
+    try {
+      await actions.updateProfile(me.id, { name: f.name.trim(), whatsapp: normalisePhone(f.whatsapp)!, department: f.department.trim(), level: f.level, bio: f.bio.trim() || undefined });
+      toast("Profile saved");
+    } catch { /* snackbar shown */ } finally { setSaving(false); }
   }
 
   return (
@@ -113,7 +113,7 @@ export default function ProfilePage() {
       </div>
 
       <Sheet open={picker} onClose={() => setPicker(false)} title="Choose your avatar">
-        <AvatarPicker value={me.avatar} name={me.name} onChange={(k) => { actions.updateProfile(me.id, { avatar: k }); setPicker(false); toast("Avatar updated"); }} />
+        <AvatarPicker value={me.avatar} name={me.name} onChange={(k) => { setPicker(false); actions.updateProfile(me.id, { avatar: k }).then(() => toast("Avatar updated"), () => {}); }} />
       </Sheet>
     </div>
   );

@@ -29,11 +29,15 @@ export default function ContentPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const current = db.weeks.find((w) => w.week === week);
 
-  function publish(published: boolean) {
+  const [busy, setBusy] = useState(false);
+  async function publish(published: boolean) {
     if (!preview) return;
-    actions.upsertWeek({ ...preview, week, published });
-    setPreview(null);
-    toast(published ? `Week ${week} is live for students` : `Week ${week} saved as a draft`);
+    setBusy(true);
+    try {
+      await actions.upsertWeek({ ...preview, week, published });
+      setPreview(null);
+      toast(published ? `Week ${week} is live for students` : `Week ${week} saved as a draft`);
+    } catch { /* snackbar shown */ } finally { setBusy(false); }
   }
 
   return (
@@ -74,8 +78,8 @@ export default function ContentPage() {
               <SectionTitle>Preview</SectionTitle>
               <WeekSummary w={preview} />
               <div className="mt-6 flex flex-wrap gap-3">
-                <Button size="lg" onClick={() => publish(true)}>Publish week {week}</Button>
-                <Button size="lg" variant="outline" onClick={() => publish(false)}>Save as draft</Button>
+                <Button size="lg" loading={busy} onClick={() => publish(true)}>Publish week {week}</Button>
+                <Button size="lg" variant="outline" disabled={busy} onClick={() => publish(false)}>Save as draft</Button>
                 <Button size="lg" variant="ghost" onClick={() => setPreview(null)}>Discard</Button>
               </div>
             </>
@@ -85,7 +89,7 @@ export default function ContentPage() {
               <WeekSummary w={toInput(current)} />
               <p className="mt-4 text-sm text-ink-2">Last updated {fmtDateTime(current.updatedAt)}</p>
               <div className="mt-6 flex flex-wrap gap-3">
-                <Button variant={current.published ? "outline" : "primary"} onClick={() => { actions.setWeekPublished(week, !current.published); toast(current.published ? "Unpublished: hidden from students" : "Published"); }}>
+                <Button variant={current.published ? "outline" : "primary"} onClick={() => { const was = current.published; actions.setWeekPublished(week, !was).then(() => toast(was ? "Unpublished: hidden from students" : "Published"), () => {}); }}>
                   {current.published ? "Unpublish" : "Publish"}
                 </Button>
                 <Button variant="ghost" onClick={() => downloadJson(`week-${week}.json`, toInput(current))}><Download className="size-4" /> Export JSON</Button>
@@ -102,7 +106,7 @@ export default function ContentPage() {
         <p className="text-ink-2">Students lose access to this week&apos;s lessons immediately. Their progress records stay. This can&apos;t be undone, so export the JSON first if you might need it.</p>
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="ghost" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-          <Button variant="dark" onClick={() => { actions.deleteWeek(week); setConfirmDelete(false); toast(`Week ${week} deleted`); }}>Delete week</Button>
+          <Button variant="dark" onClick={() => { setConfirmDelete(false); actions.deleteWeek(week).then(() => toast(`Week ${week} deleted`), () => {}); }}>Delete week</Button>
         </div>
       </Sheet>
     </div>

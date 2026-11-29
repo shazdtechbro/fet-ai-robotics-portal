@@ -15,11 +15,15 @@ export default function AdminsPage() {
   const [remove, setRemove] = useState<User | null>(null);
   const admins = db.users.filter((u) => u.role === "admin");
 
-  function add(e: React.FormEvent) {
+  const [adding, setAdding] = useState(false);
+  async function add(e: React.FormEvent) {
     e.preventDefault();
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("Enter a valid email address.");
     setErr("");
-    const r = actions.inviteAdmin(email);
+    setAdding(true);
+    let r: Awaited<ReturnType<typeof actions.inviteAdmin>>;
+    try { r = await actions.inviteAdmin(email); } catch { setAdding(false); return; }
+    setAdding(false);
     if (r === "exists") return setErr("That person is already an admin or already invited.");
     toast(r === "promoted" ? "Done. They have admin access now." : "Invite saved. They become an admin when they sign up with this email.");
     setEmail("");
@@ -33,7 +37,7 @@ export default function AdminsPage() {
         <Field label="Add an admin by email" error={err} hint="If they already have an account, they're promoted immediately." className="flex-1">
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="lead@live.unilag.edu.ng" />
         </Field>
-        <Button type="submit" size="lg" className="sm:mt-7"><UserPlus className="size-4" /> Add admin</Button>
+        <Button type="submit" size="lg" className="sm:mt-7" loading={adding}><UserPlus className="size-4" /> Add admin</Button>
       </form>
 
       <section className="mt-12">
@@ -60,7 +64,7 @@ export default function AdminsPage() {
             {db.adminInvites.map((e) => (
               <li key={e} className="flex items-center gap-4 py-3">
                 <span className="min-w-0 flex-1 truncate">{e}</span>
-                <Button variant="ghost" size="sm" onClick={() => { actions.revokeInvite(e); toast("Invite cancelled"); }}>Cancel invite</Button>
+                <Button variant="ghost" size="sm" onClick={() => actions.revokeInvite(e).then(() => toast("Invite cancelled"), () => {})}>Cancel invite</Button>
               </li>
             ))}
           </ul>
@@ -71,7 +75,7 @@ export default function AdminsPage() {
         <p className="text-ink-2">{remove?.name} will become a regular student account and lose access to the admin console. You can add them back later.</p>
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="ghost" onClick={() => setRemove(null)}>Cancel</Button>
-          <Button variant="dark" onClick={() => { if (remove) actions.setRole(remove.id, "student"); setRemove(null); toast("Admin access removed"); }}>Remove access</Button>
+          <Button variant="dark" onClick={() => { const u = remove; setRemove(null); if (u) actions.removeAdmin(u.id).then(() => toast("Admin access removed"), () => {}); }}>Remove access</Button>
         </div>
       </Sheet>
     </div>

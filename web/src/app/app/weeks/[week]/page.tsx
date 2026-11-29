@@ -10,6 +10,7 @@ import { VideoPlayer } from "@/components/video-player";
 import { toast } from "@/components/ui/toast";
 import { actions, useDb, useMe } from "@/lib/store";
 import { weekCompletion, XP } from "@/lib/stats";
+import type { GradeResult } from "@/lib/store";
 import { ART, ASSIGNMENT_LABEL, WEEK_BADGE } from "@/lib/assets";
 import { cn, fmtDate, fmtDateTime } from "@/lib/utils";
 import type { WeekContent } from "@/lib/types";
@@ -96,7 +97,7 @@ function LearnTab({ w, userId }: { w: WeekContent; userId: string }) {
                 watched={p?.videosDone.includes(i)}
                 onEnded={() => {
                   if (!p?.videosDone.includes(i)) {
-                    actions.markVideo(userId, w.week, i);
+                    actions.markVideo(userId, w.week, i).catch(() => {});
                     toast(`Video watched · +${XP.video} XP`);
                   }
                 }}
@@ -117,7 +118,7 @@ function LearnTab({ w, userId }: { w: WeekContent; userId: string }) {
               {done ? (
                 <span className="flex items-center gap-2 text-sm font-medium text-primary"><Check className="size-4" strokeWidth={2.5} /> Marked as read</span>
               ) : (
-                <Button variant="tonal" onClick={() => { actions.markReading(userId, w.week, i); toast(`Reading complete · +${XP.reading} XP`); }}>
+                <Button variant="tonal" onClick={() => { actions.markReading(userId, w.week, i).catch(() => {}); toast(`Reading complete · +${XP.reading} XP`); }}>
                   <Check className="size-4" /> Mark as read
                 </Button>
               )}
@@ -147,17 +148,22 @@ function LearnTab({ w, userId }: { w: WeekContent; userId: string }) {
 
 function CheckTab({ w, userId, best }: { w: WeekContent; userId: string; best?: number }) {
   const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [result, setResult] = useState<GradeResult | null>(null);
+  const [grading, setGrading] = useState(false);
+  const submitted = !!result;
   const total = w.assessment.length;
-  const correct = w.assessment.filter((q) => answers[q.id] === q.answer).length;
-  const score = Math.round((correct / total) * 100);
+  const correct = result?.correct ?? 0;
+  const score = result?.score ?? 0;
   const allAnswered = Object.keys(answers).length === total;
 
-  function submit() {
-    setSubmitted(true);
-    actions.submitAssessment(userId, w.week, score);
-    toast(score >= 50 ? `You scored ${score}%` : `You scored ${score}%. Review and try again.`, score >= 50 ? "success" : "info");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  async function submit() {
+    setGrading(true);
+    try {
+      const r = await actions.submitAssessment(userId, w, w.assessment.map((q) => answers[q.id] ?? null));
+      setResult(r);
+      toast(r.score >= 50 ? `You scored ${r.score}%` : `You scored ${r.score}%. Review and try again.`, r.score >= 50 ? "success" : "info");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch { /* snackbar already shown */ } finally { setGrading(false); }
   }
 
   return (
@@ -168,7 +174,7 @@ function CheckTab({ w, userId, best }: { w: WeekContent; userId: string; best?: 
           <div>
             <div className="font-display text-headline-lg tabular-nums">{score}%</div>
             <p className="mt-1 text-ink-2">{correct} of {total} correct. {score >= 50 ? "This step is complete." : "You need 50% to complete this step."}</p>
-            <Button variant="ghost" className="-ml-4 mt-1" onClick={() => { setAnswers({}); setSubmitted(false); }}>Try again</Button>
+            <Button variant="ghost" className="-ml-4 mt-1" onClick={() => { setAnswers({}); setResult(null); }}>Try again</Button>
           </div>
         </div>
       ) : (
@@ -183,8 +189,9 @@ function CheckTab({ w, userId, best }: { w: WeekContent; userId: string; best?: 
             <div className="mt-4 space-y-2" role="radiogroup">
               {q.options.map((o, oi) => {
                 const picked = answers[q.id] === oi;
-                const isRight = submitted && oi === q.answer;
-                const isWrong = submitted && picked && oi !== q.answer;
+                const rightIdx = result?.answers[qi];
+                const isRight = submitted && oi === rightIdx;
+                const isWrong = submitted && picked && oi !== rightIdx;
                 return (
                   <button
                     key={oi}
@@ -205,14 +212,14 @@ function CheckTab({ w, userId, best }: { w: WeekContent; userId: string; best?: 
                 );
               })}
             </div>
-            {submitted && q.explanation && <p className="mt-3 text-sm text-ink-2">{q.explanation}</p>}
+            {submitted && result?.explanations[qi] && <p className="mt-3 text-sm text-ink-2">{result.explanations[qi]}</p>}
           </li>
         ))}
       </ol>
 
       {!submitted && (
         <div className="sticky bottom-24 mt-10 lg:bottom-6">
-          <Button size="lg" full disabled={!allAnswered} onClick={submit} className="shadow-[var(--shadow-pop)]">
+          <Button size="lg" full disabled={!allAnswered} loading={grading} onClick={submit} className="shadow-[var(--shadow-pop)]">
             {allAnswered ? "Submit answers" : `Answer all ${total} questions`}
           </Button>
         </div>
@@ -234,10 +241,14 @@ function TaskTab({ w, userId }: { w: WeekContent; userId: string }) {
   const linkOk = !link || /^https?:\/\/\S+\.\S+/.test(link);
   const canSubmit = (needsText ? words >= 10 : true) && (a.submission === "link" ? !!link && linkOk : linkOk);
 
-  function submit() {
-    actions.submitAssignment(userId, w.week, a.type, needsText ? text : undefined, link || undefined);
-    setEditing(false);
-    toast(existing ? "Submission updated" : `Assignment submitted · +${XP.submission} XP`);
+  const [saving, setSaving] = useState(false);
+  async function submit() {
+    setSaving(true);
+    try {
+      await actions.submitAssignment(userId, w.week, a.type, needsText ? text : undefined, link || undefined);
+      setEditing(false);
+      toast(existing ? "Submission updated" : `Assignment submitted · +${XP.submission} XP`);
+    } catch { /* snackbar shown */ } finally { setSaving(false); }
   }
 
   return (
@@ -284,7 +295,7 @@ function TaskTab({ w, userId }: { w: WeekContent; userId: string }) {
             </Field>
           )}
           <div className="flex gap-3">
-            <Button type="submit" size="lg" disabled={!canSubmit}>{existing ? "Update submission" : "Submit assignment"}</Button>
+            <Button type="submit" size="lg" disabled={!canSubmit} loading={saving}>{existing ? "Update submission" : "Submit assignment"}</Button>
             {existing && <Button type="button" variant="ghost" size="lg" onClick={() => setEditing(false)}>Cancel</Button>}
           </div>
           <p className="text-sm text-muted">Each task is submitted once. You can edit it until it&apos;s reviewed.</p>

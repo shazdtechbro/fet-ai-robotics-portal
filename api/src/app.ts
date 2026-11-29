@@ -8,10 +8,15 @@ import { q } from "./db.js";
 
 export const app = new Hono();
 
-// Only the portal's own frontend (and local dev) may call the API from a browser.
-const allowed = () => [process.env.FRONTEND_URL, "http://localhost:3000"].filter(Boolean).map((u) => u!.replace(/\/$/, ""));
+// Only the portal's own frontend (its production URL, its Vercel preview URLs, and local dev) may call the API.
+function originAllowed(origin: string) {
+  const front = (process.env.FRONTEND_URL ?? "").replace(/\/$/, "");
+  if (origin === front || origin === "http://localhost:3000") return true;
+  const m = front.match(/^https:\/\/([a-z0-9-]+)\.vercel\.app$/);
+  return !!m && new RegExp(`^https://${m[1]}(-[a-z0-9-]+)?\\.vercel\\.app$`).test(origin);
+}
 app.use("*", cors({
-  origin: (origin) => (allowed().includes(origin) || /^https:\/\/fet-ai-robotics-portal(-[\w-]+)?\.vercel\.app$/.test(origin) ? origin : null),
+  origin: (origin) => (originAllowed(origin) ? origin : null),
   allowHeaders: ["Content-Type", "Authorization"],
   allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   maxAge: 86400,

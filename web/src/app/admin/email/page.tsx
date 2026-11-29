@@ -56,11 +56,12 @@ function EmailInner() {
 
   async function send() {
     setSending(true);
-    await new Promise((r) => setTimeout(r, 600)); // replaced by POST /admin/emails in phase 2
-    actions.logEmail(subject, body, ids);
-    setSending(false);
-    toast(`Email queued for ${recipients.length} student${recipients.length === 1 ? "" : "s"}`);
-    setSubject(""); setBody(""); setIds([]);
+    try {
+      const r = await actions.sendEmail(subject, body, ids);
+      if (r.failed.length) toast(`Sent ${r.sent}. ${r.failed.length} failed: ${r.failed.map((f) => f.email).join(", ")}`, "error");
+      else toast(`Email sent to ${r.sent} student${r.sent === 1 ? "" : "s"}`);
+      setSubject(""); setBody(""); setIds([]);
+    } catch { /* snackbar shown */ } finally { setSending(false); }
   }
 
   return (
@@ -114,7 +115,7 @@ function EmailInner() {
                 {db.emails.slice(0, 10).map((e) => (
                   <li key={e.id} className="py-3">
                     <div className="truncate font-medium">{e.subject}</div>
-                    <div className="text-sm text-ink-2">{e.recipients.length} recipient{e.recipients.length === 1 ? "" : "s"} · {fmtDateTime(e.sentAt)}</div>
+                    <div className="text-sm text-ink-2">{e.sent ?? e.recipients.length} of {e.recipients.length} delivered{e.failed?.length ? ` · ${e.failed.length} failed` : ""} · {fmtDateTime(e.sentAt)}</div>
                   </li>
                 ))}
               </ul>

@@ -37,15 +37,15 @@ export default function AdminOpportunities() {
     setErr(e);
     if (Object.keys(e).length) return;
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 300));
-    actions.upsertOpportunity({
+    try {
+    await actions.upsertOpportunity({
       id: form.id, title: form.title.trim(), org: form.org.trim(), type: form.type, location: form.location.trim() || "Remote",
       deadline: form.deadline || undefined, link: form.link.trim(), description: form.description.trim(),
       tags: form.tags.split(",").map((t) => t.trim()).filter(Boolean),
     });
-    setSaving(false);
     toast(form.id ? "Opportunity updated" : "Opportunity posted. Students can see it now.");
     setForm(null);
+    } catch { /* snackbar shown */ } finally { setSaving(false); }
   }
 
   return (
@@ -95,7 +95,7 @@ export default function AdminOpportunities() {
         <p className="text-ink-2">&ldquo;{del?.title}&rdquo; will disappear for all students, including anyone who saved it. This can&apos;t be undone.</p>
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button>
-          <Button variant="dark" onClick={() => { if (del) actions.deleteOpportunity(del.id); setDel(null); toast("Opportunity deleted"); }}>Delete</Button>
+          <Button variant="dark" onClick={() => { const d = del; setDel(null); if (d) actions.deleteOpportunity(d.id).then(() => toast("Opportunity deleted"), () => {}); }}>Delete</Button>
         </div>
       </Sheet>
     </div>

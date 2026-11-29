@@ -161,6 +161,8 @@ export interface EmailLog {
   body: string;
   recipients: string[]; // user ids
   sentAt: string;
+  sent?: number;
+  failed?: { email: string; error: string }[];
 }
 
 export interface Db {
@@ -177,4 +179,5 @@ export interface Db {
   emails: EmailLog[];
   savedOpportunities: Record<string, string[]>; // userId -> opportunity ids
   attemptCounts?: Record<string, number>; // "userId:week" -> attempts used
+  xp?: Record<string, number>; // server-computed XP (live mode)
 }
