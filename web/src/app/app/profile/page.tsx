@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ChevronRight, LogOut } from "lucide-react";
 import { Avatar, Button, Field, Input, PageHeader, Progress, SectionTitle, Select, Sheet, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { actions, useCohort, useDb, useMe } from "@/lib/store";
+import { actions, useStudentCohort, useStudentDb, useMe } from "@/lib/store";
 import { level, overallProgress, userXp, weekCompletion } from "@/lib/stats";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { JOURNEY } from "@/lib/mock";
@@ -15,9 +15,9 @@ import { cn, fmtPhone, normalisePhone } from "@/lib/utils";
 const LEVELS = ["100L", "200L", "300L", "400L", "500L", "Postgraduate"];
 
 export default function ProfilePage() {
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
-  const cohort = useCohort();
+  const cohort = useStudentCohort();
   const router = useRouter();
   const xp = userXp(db, me.id);
   const lv = level(xp);

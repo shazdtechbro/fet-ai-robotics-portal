@@ -60,6 +60,7 @@ export function scopeDb(db: Db, cohortId: string | null | undefined): Db {
   const inCohort = <T extends { cohortId?: string | null }>(x: T) => x.cohortId === cohortId;
   return {
     ...db,
+    cohorts: db.cohorts.filter((c) => c.id === cohortId),
     users: db.users.filter((u) => u.role === "admin" || u.cohortId === cohortId),
     weeks: db.weeks.filter(inCohort),
     trivia: db.trivia.filter(inCohort),
@@ -70,6 +71,10 @@ export function scopeDb(db: Db, cohortId: string | null | undefined): Db {
     opportunities: db.opportunities.filter((o) => !o.cohortIds?.length || o.cohortIds.includes(cohortId)),
   };
 }
+
+/** Admins are participants only when assigned to a cohort in this view. */
+export const participants = (db: Pick<Db, "cohorts" | "users">) =>
+  db.users.filter((u) => u.cohortId && db.cohorts.some((c) => c.id === u.cohortId));
 
 export function makeCode(name: string) {
   const base = name.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 6) || "COHORT";

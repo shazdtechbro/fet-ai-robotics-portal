@@ -7,7 +7,7 @@ import { Mail, MessageCircle, Search } from "lucide-react";
 import { Avatar, ButtonLink, Empty, Input, PageHeader, Progress, Segmented, Sheet } from "@/components/ui";
 import { actions, useCohort, useDb, useRawDb } from "@/lib/store";
 import { toast } from "@/components/ui/toast";
-import { STATUS_LABEL, cohortStatus } from "@/lib/cohorts";
+import { participants, STATUS_LABEL, cohortStatus } from "@/lib/cohorts";
 import { lastActive, overallProgress, riskLevel, userXp, weekCompletion } from "@/lib/stats";
 import { ART } from "@/lib/assets";
 import { JOURNEY } from "@/lib/mock";
@@ -26,7 +26,7 @@ function StudentsInner() {
   const [filter, setFilter] = useState<Filter>((params.get("filter") as Filter) ?? "all");
   const openId = params.get("id");
 
-  const rows = useMemo(() => db.users.filter((u) => u.role === "student").map((u) => ({
+  const rows = useMemo(() => participants(db).map((u) => ({
     u, p: overallProgress(db, u.id), risk: riskLevel(db, u.id), last: lastActive(db, u.id), xp: userXp(db, u.id),
   })), [db]);
   const list = rows
@@ -150,7 +150,7 @@ function StudentsInner() {
                 <div className="flex flex-wrap items-center gap-3">
                   <select
                     value={open.u.cohortId ?? ""}
-                    onChange={(e) => { const to = raw.cohorts.find((c) => c.id === e.target.value); if (to && confirm(`Move ${open.u.name} to ${to.name}? Their progress starts fresh there; their ${cohort?.name ?? "current"} record is kept.`)) actions.moveStudent(open.u.id, to.id).then(() => { toast(`Moved to ${to.name}`); router.push("/admin/students", { scroll: false }); }, () => {}); }}
+                    onChange={(e) => { const to = raw.cohorts.find((c) => c.id === e.target.value); if (to && confirm(`Move ${open.u.name} to ${to.name}? Their progress starts fresh there; their ${cohort?.name ?? "current"} record is kept.`)) (open.u.role === "admin" ? actions.setAdminMembership : actions.moveStudent)(open.u.id, to.id).then(() => { toast(`Moved to ${to.name}`); router.push("/admin/students", { scroll: false }); }, () => {}); }}
                     className="h-12 rounded-xl border border-outline bg-surface px-4 text-sm"
                     aria-label="Move to cohort"
                   >

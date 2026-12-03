@@ -126,6 +126,17 @@ admin.patch("/admin/students/:id/cohort", async (c) => {
   return c.json({ ok: true });
 });
 
+/** Assign learning membership without changing the admin's permissions. */
+admin.patch("/admin/admins/:id/cohort", async (c) => {
+  const id = parse(z.uuid(), c.req.param("id"));
+  const { cohortId } = parse(z.object({ cohortId: z.uuid() }), await c.req.json());
+  const to = await cohortOr404(cohortId);
+  if (to.archived) throw bad("That cohort is archived.");
+  const r = await q("update users set cohort_id = $2 where id = $1 and role = 'admin'", [id, cohortId]);
+  if (!r.rowCount) throw bad("Admin not found.", 404);
+  return c.json({ ok: true });
+});
+
 /* ---------- Week content (per cohort) ---------- */
 admin.put("/admin/cohorts/:cid/weeks/:week", async (c) => {
   const cid = c.req.param("cid"), week = Number(c.req.param("week"));

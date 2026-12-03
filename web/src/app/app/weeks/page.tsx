@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { ChevronRight, Lock } from "lucide-react";
 import { Art, PageHeader, Progress } from "@/components/ui";
-import { useDb, useMe } from "@/lib/store";
+import { useStudentDb, useMe } from "@/lib/store";
 import { weekCompletion } from "@/lib/stats";
 import { JOURNEY } from "@/lib/mock";
 import { WEEK_BADGE } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
 export default function WeeksPage() {
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
 
   return (

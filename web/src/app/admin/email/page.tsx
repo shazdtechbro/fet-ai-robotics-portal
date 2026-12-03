@@ -7,7 +7,7 @@ import { Button, Field, Input, PageHeader, SectionTitle, Textarea } from "@/comp
 import { RecipientPicker } from "@/components/recipient-picker";
 import { toast } from "@/components/ui/toast";
 import { actions, useCohort, useDb } from "@/lib/store";
-import { currentWeek } from "@/lib/cohorts";
+import { participants, currentWeek } from "@/lib/cohorts";
 import { leaderboard } from "@/lib/stats";
 import { normaliseCheckins, studentState } from "@/lib/checkin-email";
 import { PERSONAL_VARS, fillTemplate, personalVars, rankInfo } from "@/lib/personalize";
@@ -35,7 +35,7 @@ function EmailInner() {
   const selected = library.find((m) => m.id === selectedId) ?? null;
   const changed = !!selected && (selected.subject !== subject || selected.body !== body || selected.name !== name);
   const recipients = ids.map((id) => db.users.find((u) => u.id === id)).filter(Boolean) as User[];
-  const students = db.users.filter((u) => u.role === "student");
+  const students = participants(db);
   const previewUser = recipients.find((u) => u.id === previewId) ?? recipients[0] ?? students.find((u) => u.id === previewId) ?? students[0];
   const canSend = recipients.length > 0 && subject.trim().length > 0 && body.trim().length > 0;
 

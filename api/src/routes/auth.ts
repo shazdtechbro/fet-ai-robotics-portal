@@ -39,9 +39,9 @@ auth.post("/auth/signup", async (c) => {
     if (exists.rowCount) throw bad("An account with that email already exists. Try logging in.", 409);
     const invited = (await cx.query("delete from admin_invites where email = $1 returning email", [b.email])).rowCount;
     const role = invited || isBootstrapAdmin(b.email) ? "admin" : "student";
-    // Students join a cohort that's open for enrolment, or any running/upcoming cohort via its join-link code.
+    // Admin permissions are independent of cohort membership. Only admin setup may omit a cohort.
     let cohortId: string | null = null;
-    if (role === "student") {
+    if (b.cohortCode || b.cohortId || role === "student") {
       const viaCode = b.cohortCode
         ? (await cx.query<{ id: string }>("select id from cohorts where lower(code) = lower($1) and not archived and (start_date is null or start_date + weeks * 7 > current_date)", [b.cohortCode])).rows[0]
         : undefined;

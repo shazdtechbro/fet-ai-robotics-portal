@@ -1,3 +1,4 @@
+import { participants } from "@/lib/cohorts";
 import type { Db, User, WeekContent } from "./types";
 import { PROGRAM } from "./mock";
 
@@ -62,7 +63,7 @@ export function lastActive(db: Db, userId: string): string | null {
 export type BoardRow = { user: User; xp: number; trivia: number; rank: number };
 
 export function leaderboard(db: Db, mode: "overall" | { week: number }): BoardRow[] {
-  const students = db.users.filter((u) => u.role === "student");
+  const students = participants(db);
   let rows = students.map((u) => {
     const trivia = db.attempts.filter((a) => a.userId === u.id && (mode === "overall" || a.week === mode.week)).reduce((s, a) => s + a.points, 0);
     return { user: u, xp: userXp(db, u.id), trivia, rank: 0 };

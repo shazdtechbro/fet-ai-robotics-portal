@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Avatar, PageHeader, Progress, SectionTitle } from "@/components/ui";
 import { useCohort, useDb } from "@/lib/store";
-import { STATUS_LABEL, cohortStatus, currentWeek, startLabel } from "@/lib/cohorts";
+import { participants, STATUS_LABEL, cohortStatus, currentWeek, startLabel } from "@/lib/cohorts";
 import { useNow } from "@/lib/use-now";
 import { lastActive, overallProgress, riskLevel, weekCompletion } from "@/lib/stats";
 import { timeAgo } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { timeAgo } from "@/lib/utils";
 export default function AdminOverview() {
   const db = useDb();
   const cohort = useCohort();
-  const students = db.users.filter((u) => u.role === "student");
+  const students = participants(db);
   const weeks = db.weeks.filter((w) => w.published);
   const latest = weeks.at(-1);
   const now = useNow();

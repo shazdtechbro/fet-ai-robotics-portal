@@ -8,7 +8,7 @@ import { Art, Button, Empty, Field, Input, Progress, Textarea } from "@/componen
 import { Markdown } from "@/components/markdown";
 import { VideoPlayer } from "@/components/video-player";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb, useMe } from "@/lib/store";
+import { actions, useStudentDb, useMe } from "@/lib/store";
 import { weekCompletion, XP } from "@/lib/stats";
 import type { GradeResult } from "@/lib/store";
 import { ART, ASSIGNMENT_LABEL, WEEK_BADGE } from "@/lib/assets";
@@ -19,7 +19,7 @@ type Step = "read" | "watch" | "check" | "task";
 
 /** The order students work through every week. */
 function useWeekPath(w: WeekContent, userId: string) {
-  const db = useDb();
+  const db = useStudentDb();
   const p = db.progress[userId]?.[w.week];
   const sub = db.submissions.find((s) => s.userId === userId && s.week === w.week);
   const readDone = w.readings.every((_, i) => p?.readingsDone.includes(i));
@@ -38,7 +38,7 @@ function useWeekPath(w: WeekContent, userId: string) {
 export default function WeekPage() {
   const { week } = useParams<{ week: string }>();
   const n = Number(week);
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
   const w = db.weeks.find((x) => x.week === n && x.published);
   const [picked, setPicked] = useState<Step | null>(null);
@@ -50,7 +50,7 @@ export default function WeekPage() {
 }
 
 function WeekView({ w, userId, picked, setPicked }: { w: WeekContent; userId: string; picked: Step | null; setPicked: (s: Step) => void }) {
-  const db = useDb();
+  const db = useStudentDb();
   const c = weekCompletion(db, userId, w);
   const { steps, next } = useWeekPath(w, userId);
   const current = steps.find((s) => s.id === picked) ?? next;
@@ -158,7 +158,7 @@ function WeekView({ w, userId, picked, setPicked }: { w: WeekContent; userId: st
 }
 
 function ReadStep({ w, userId }: { w: WeekContent; userId: string }) {
-  const db = useDb();
+  const db = useStudentDb();
   const p = db.progress[userId]?.[w.week];
   return (
     <div className="space-y-16">
@@ -187,7 +187,7 @@ function ReadStep({ w, userId }: { w: WeekContent; userId: string }) {
 }
 
 function WatchStep({ w, userId }: { w: WeekContent; userId: string }) {
-  const db = useDb();
+  const db = useStudentDb();
   const p = db.progress[userId]?.[w.week];
   return (
     <div className="space-y-10">
@@ -295,7 +295,7 @@ function CheckTab({ w, userId, best }: { w: WeekContent; userId: string; best?: 
 }
 
 function TaskTab({ w, userId }: { w: WeekContent; userId: string }) {
-  const db = useDb();
+  const db = useStudentDb();
   const a = w.assignment!;
   const existing = db.submissions.find((s) => s.userId === userId && s.week === w.week);
   const [text, setText] = useState(existing?.text ?? "");

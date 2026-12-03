@@ -40,7 +40,7 @@ export const XP_SQL = `
   left join r on r.user_id = u.id and r.cohort_id = u.cohort_id
   left join s on s.user_id = u.id and s.cohort_id = u.cohort_id
   left join t on t.user_id = u.id and t.cohort_id = u.cohort_id
-  where u.role = 'student' and ($1::uuid is null or u.cohort_id = $1)`;
+  where u.cohort_id is not null and ($1::uuid is null or u.cohort_id = $1)`;
 
 /** Best finished attempt per student, round and cohort. $1 = cohort id or null. */
 export const BEST_ATTEMPTS_SQL = `
@@ -64,7 +64,7 @@ student.get("/public/cohorts", async (c) => {
 
 student.use("*", requireUser);
 
-/** The signed-in student's current cohort (admins have none). */
+/** The signed-in participant's current cohort, regardless of their role. */
 async function myCohort(uid: string) {
   const r = await q<{ cohort_id: string | null }>("select cohort_id from users where id = $1", [uid]);
   return r.rows[0]?.cohort_id ?? null;
@@ -86,7 +86,7 @@ student.get("/bootstrap", async (c) => {
     q<{ data: Trivia }>("select data from trivia where cohort_id = $1 order by week", [cid]),
     q("select * from progress where user_id = $1 and cohort_id = $2", [uid, cid]),
     q("select * from submissions where user_id = $1 and cohort_id = $2", [uid, cid]),
-    q<AttemptRow>(BEST_ATTEMPTS_SQL, [cid]),
+    cid ? q<AttemptRow>(BEST_ATTEMPTS_SQL, [cid]) : Promise.resolve({ rows: [] as AttemptRow[] }),
     q<{ week: number; n: number }>("select week, count(*)::int as n from trivia_attempts where user_id = $1 and cohort_id = $2 group by week", [uid, cid]),
     q("select * from opportunities where cohort_ids = '{}' or $1::uuid = any(cohort_ids) order by posted_at desc", [cid]),
     q<{ opportunity_id: string }>("select opportunity_id from saved_opportunities where user_id = $1", [uid]),

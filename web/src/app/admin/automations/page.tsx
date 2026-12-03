@@ -5,7 +5,7 @@ import { Plus, Send, Trash2 } from "lucide-react";
 import { Button, Field, Input, PageHeader, SectionTitle, Select, Tabs, Textarea } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
 import { actions, isLive, useCohort, useDb } from "@/lib/store";
-import { cohortStatus, currentWeek } from "@/lib/cohorts";
+import { participants, cohortStatus, currentWeek } from "@/lib/cohorts";
 import { leaderboard, overallProgress, weekCompletion } from "@/lib/stats";
 import { AUDIENCES, CHECKIN_VARS, DEFAULT_CHECKINS, normaliseCheckins, pickMessage, renderCheckin, studentState, type Audience, type CheckinMessage, type CheckinSettings } from "@/lib/checkin-email";
 import { weeklyEmail } from "@/lib/weekly-email";
@@ -26,7 +26,7 @@ export default function AutomationsPage() {
   const [tab, setTab] = useState<"checkins" | "weekly">("checkins");
   const running = cohort ? cohortStatus(cohort) === "active" : false;
   const wk = cohort ? currentWeek(cohort) : null;
-  const students = db.users.filter((u) => u.role === "student");
+  const students = participants(db);
   const [previewId, setPreviewId] = useState("");
   const preview = students.find((u) => u.id === previewId) ?? students[0];
   const history = db.emails.filter((e) => e.kind === (tab === "weekly" ? "weekly" : "checkin")).slice(0, 8);
@@ -72,7 +72,7 @@ function CheckinsPanel({ initial, running, preview, setPreviewId }: { initial: C
   const [openId, setOpenId] = useState<string>(initial.messages[0]?.id ?? "");
   const focused = useRef<{ id: string; field: "subject" | "body"; el: HTMLInputElement | HTMLTextAreaElement } | null>(null);
   const dirty = JSON.stringify(s) !== JSON.stringify(initial);
-  const students = db.users.filter((u) => u.role === "student");
+  const students = participants(db);
   const setMsg = (id: string, patch: Partial<CheckinMessage>) => setS({ ...s, messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
 
   // Preview: the exact message this student would get today
@@ -214,7 +214,7 @@ function WeeklyPanel({ running, week, preview, setPreviewId }: { running: boolea
   const cohort = useCohort();
   const enabled = db.weeklyEmails?.enabled ?? true;
   const [sending, setSending] = useState(false);
-  const students = db.users.filter((u) => u.role === "student");
+  const students = participants(db);
   const weeks = db.weeks.filter((w) => w.published);
   const current = week ? db.weeks.find((w) => w.week === week && w.published) : null;
   const trivia = week ? db.trivia.find((t) => t.week === week) : null;

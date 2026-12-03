@@ -1,9 +1,10 @@
 import { q } from "../db.js";
+import { cohortParticipants } from "./participants.js";
 import { frontendUrl, sendMail } from "../mail.js";
 import { weeklyEmail } from "../weekly-email.js";
 import { firstName } from "../util.js";
 import type { Trivia, WeekContent } from "../types.js";
-import type { CohortRow, UserRow } from "../views.js";
+import type { CohortRow } from "../views.js";
 import { rankInfo, rankLine } from "../personalize.js";
 import { XP_SQL } from "../routes/student.js";
 
@@ -45,7 +46,7 @@ export async function runWeeklyDigest(opts: { cohortId?: string; force?: boolean
       if (already.rowCount) { results.push({ cohort: c.name, week, sent: 0, failed: 0, skipped: "already sent" }); continue; }
     }
     const [students, weeks, trivia, prog, subs, board] = await Promise.all([
-      q<UserRow>("select * from users where role = 'student' and cohort_id = $1", [c.id]),
+      cohortParticipants(c.id),
       q<{ week: number; content: WeekContent }>("select week, content from weeks where cohort_id = $1 and published", [c.id]),
       q<{ data: Trivia }>("select data from trivia where cohort_id = $1 and week = $2", [c.id, week]),
       q<Prog>("select user_id, week, readings_done, videos_done, assessment_score from progress where cohort_id = $1", [c.id]),

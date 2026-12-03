@@ -6,7 +6,7 @@ import { useEffect, type ReactNode } from "react";
 import { Home, BookOpen, Timer, Trophy, Briefcase, LogOut, ShieldCheck } from "lucide-react";
 import { Logo, Mark } from "@/components/brand";
 import { Avatar, Skeleton } from "@/components/ui";
-import { actions, isLive, useDb, useHydrated, useMe } from "@/lib/store";
+import { actions, isLive, useStudentDb, useStudentCohort, useHydrated, useMe } from "@/lib/store";
 import { DEMO_STUDENT_ID } from "@/lib/mock";
 import { loginFor } from "@/lib/next-path";
 import { userXp } from "@/lib/stats";
@@ -22,7 +22,8 @@ const NAV = [
 
 export function StudentShell({ children }: { children: ReactNode }) {
   const me = useMe();
-  const db = useDb();
+  const db = useStudentDb();
+  const cohort = useStudentCohort();
   const hydrated = useHydrated();
   const path = usePathname();
   const router = useRouter();
@@ -77,8 +78,9 @@ export function StudentShell({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-30 border-b border-line bg-canvas print:hidden">
           <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6 lg:px-10">
             <div className="lg:hidden"><Logo href="/app" /></div>
-            <div className="hidden text-sm text-ink-2 lg:block">AI &amp; Robotics Bloc · Cohort 1</div>
+            <div className="hidden text-sm text-ink-2 lg:block">AI &amp; Robotics Bloc{cohort ? ` · ${cohort.name}` : ""}</div>
             <div className="flex items-center gap-3">
+              {me.role === "admin" && <Link href="/admin" className="grid size-9 place-items-center rounded-full text-ink-2 hover:bg-black/[0.05] lg:hidden" aria-label="Admin console"><ShieldCheck className="size-5" /></Link>}
               <Link href="/app/profile" className="text-right text-sm leading-tight">
                 <span className="block font-medium tabular-nums">{xp.toLocaleString()} XP</span>
                 <span className="hidden text-xs text-muted sm:block">{me.name}</span>

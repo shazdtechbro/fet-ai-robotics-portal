@@ -1,7 +1,8 @@
 import { q } from "../db.js";
+import { cohortParticipants } from "./participants.js";
 import { frontendUrl, sendMail } from "../mail.js";
 import { normaliseCheckins, pickMessage, renderCheckin, type CheckinSettings } from "../checkin-email.js";
-import type { CohortRow, UserRow } from "../views.js";
+import type { CohortRow } from "../views.js";
 import { cohortContext } from "./context.js";
 import { runWeeklyDigest } from "./weekly.js";
 
@@ -38,7 +39,7 @@ export async function runCheckins(opts: { cohortId?: string; force?: boolean; se
     const ctx = await cohortContext(c.id, s);
     if (!ctx.weeksPublished) { results.push({ cohort: c.name, sent: 0, failed: 0, skipped: "no weeks published yet" }); continue; }
     const [students, count] = await Promise.all([
-      q<UserRow>("select * from users where role = 'student' and cohort_id = $1", [c.id]),
+      cohortParticipants(c.id),
       q<{ n: number }>("select count(*)::int as n from emails where kind = 'checkin' and cohort_id = $1", [c.id]),
     ]);
     const turn = count.rows[0].n; // rotate messages within each group so they never feel repetitive

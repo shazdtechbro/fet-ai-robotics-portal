@@ -5,7 +5,7 @@ import { Suspense, useMemo, useState } from "react";
 import { Bookmark, ExternalLink, MapPin } from "lucide-react";
 import { ButtonLink, Chip, Empty, PageHeader, Segmented, Sheet } from "@/components/ui";
 import { toast } from "@/components/ui/toast";
-import { actions, useDb, useMe } from "@/lib/store";
+import { actions, useStudentDb, useMe } from "@/lib/store";
 import { ART } from "@/lib/assets";
 import { cn, daysUntil, fmtDate, timeAgo } from "@/lib/utils";
 import type { Opportunity } from "@/lib/types";
@@ -19,7 +19,7 @@ function deadlineLabel(o: Opportunity) {
 }
 
 function OpportunitiesInner() {
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
   const router = useRouter();
   const params = useSearchParams();

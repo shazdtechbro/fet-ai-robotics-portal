@@ -26,6 +26,7 @@ const SESSION_KEY = "fet-session-v4";
 
 interface State {
   db: Db;
+  studentDb?: Db; // separate student bootstrap for the same signed-in admin
   sessionId: string | null;
   ready: boolean; // client store loaded (and, in live mode, the first API fetch finished)
   adminCohortId: string | null; // which cohort the admin console is looking at
@@ -112,6 +113,23 @@ function scoped(s: State) {
 
 /** Data for the cohort in context (what almost every screen should use). */
 export const useDb = () => useStore(scoped);
+/** Student screens use the user's membership, never the admin console's selected cohort. */
+let demoStudentCache: { db: Db; id: string; out: Db } | null = null;
+function studentViewDb(s: State) {
+  if (LIVE) return s.studentDb ?? s.db;
+  const id = s.db.users.find((u) => u.id === s.sessionId)?.cohortId;
+  if (!id) return s.db;
+  if (!demoStudentCache || demoStudentCache.db !== s.db || demoStudentCache.id !== id) {
+    demoStudentCache = { db: s.db, id, out: scopeDb(s.db, id) };
+  }
+  return demoStudentCache.out;
+}
+export const useStudentDb = () => useStore(studentViewDb);
+export const useStudentCohort = () => useStore((s) => {
+  const db = studentViewDb(s);
+  const id = db.users.find((u) => u.id === s.sessionId)?.cohortId;
+  return db.cohorts.find((c) => c.id === id) ?? null;
+});
 /** Everything across cohorts (Cohorts, Admins, Opportunities, Certificate pages). */
 export const useRawDb = () => useStore((s) => s.db);
 export const useCohort = (): Cohort | null => useStore((s) => { const id = contextCohortId(s); return s.db.cohorts.find((c) => c.id === id) ?? null; });
@@ -124,10 +142,15 @@ const now = () => new Date().toISOString();
 async function refresh() {
   try {
     const { user } = await api<{ user: User }>("GET", "/me");
-    const db = await api<Db>("GET", user.role === "admin" ? "/admin/bootstrap" : "/bootstrap");
-    set((s) => ({ ...s, db: { ...emptyDb(), ...db }, sessionId: user.id }));
+    const studentRequest = api<Db>("GET", "/bootstrap");
+    const [db, studentDb] = await Promise.all([
+      user.role === "admin" ? api<Db>("GET", "/admin/bootstrap") : studentRequest,
+      studentRequest,
+    ]);
+    const defaults = emptyDb();
+    set((s) => ({ ...s, db: { ...defaults, ...db }, studentDb: { ...defaults, ...studentDb }, sessionId: user.id }));
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) set((s) => ({ ...s, db: emptyDb(), sessionId: null }));
+    if (e instanceof ApiError && e.status === 401) set((s) => ({ ...s, db: emptyDb(), studentDb: undefined, sessionId: null }));
     else throw e;
   }
 }
@@ -141,8 +164,12 @@ async function call<T>(p: Promise<T>): Promise<T> {
 }
 async function liveWrite<T>(p: Promise<T>) { const r = await call(p); await refresh().catch(() => {}); return r; }
 
+function updateLearningDb(fn: (db: Db) => Db) {
+  set((s) => ({ ...s, db: fn(s.db), studentDb: s.studentDb ? fn(s.studentDb) : undefined }));
+}
+
 function demoProgress(userId: string, week: number, fn: (p: { readingsDone: number[]; videosDone: number[]; assessmentScore?: number; assessmentAt?: string }) => object) {
-  updateDb((db) => {
+  updateLearningDb((db) => {
     const p = db.progress[userId]?.[week] ?? { readingsDone: [], videosDone: [] };
     return { ...db, progress: { ...db.progress, [userId]: { ...db.progress[userId], [week]: { ...p, ...fn(p) } } } };
   });
@@ -202,7 +229,7 @@ export const actions = {
     await call(api("POST", "/auth/reset", { token: resetToken, password }));
   },
   logout() {
-    if (LIVE) { token.clear(); set((s) => ({ ...s, db: emptyDb(), sessionId: null })); return; }
+    if (LIVE) { token.clear(); set((s) => ({ ...s, db: emptyDb(), studentDb: undefined, sessionId: null })); return; }
     set((s) => ({ ...s, sessionId: null }));
   },
   async updateProfile(id: string, patch: Partial<User>) {
@@ -241,12 +268,12 @@ export const actions = {
     if (LIVE) { await liveWrite(api("PUT", `/weeks/${week}/submission`, { text, link })); return; }
     updateDb((db) => {
       const existing = db.submissions.find((s) => s.userId === userId && s.week === week);
-      const sub: Submission = { id: existing?.id ?? uid("s"), cohortId: ctxCohort() ?? "", userId, week, type, text, link, submittedAt: now(), status: "pending" };
+      const sub: Submission = { id: existing?.id ?? uid("s"), cohortId: db.users.find((u) => u.id === userId)?.cohortId ?? "", userId, week, type, text, link, submittedAt: now(), status: "pending" };
       return { ...db, submissions: [...db.submissions.filter((s) => s.id !== sub.id), sub] };
     });
   },
   async toggleSaveOpportunity(userId: string, oppId: string) {
-    updateDb((db) => {
+    updateLearningDb((db) => {
       const cur = db.savedOpportunities[userId] ?? [];
       return { ...db, savedOpportunities: { ...db.savedOpportunities, [userId]: cur.includes(oppId) ? cur.filter((x) => x !== oppId) : [...cur, oppId] } };
     });
@@ -362,7 +389,7 @@ export const actions = {
     const c = ctxCohort();
     if (LIVE) return liveWrite(api<{ sent: number; failed: number }>("POST", "/admin/weekly-emails/send", { cohortId: c }));
     load();
-    const students = state.db.users.filter((u) => u.role === "student" && u.cohortId === c).map((u) => u.id);
+    const students = state.db.users.filter((u) => u.cohortId === c).map((u) => u.id);
     updateDb((db) => ({ ...db, emails: [{ id: uid("e"), cohortId: c, subject: "Weekly email", body: "(weekly email, personalised per student)", recipients: students, sentAt: now(), sent: students.length, kind: "weekly" }, ...db.emails] }));
     return { sent: students.length, failed: 0 };
   },
@@ -378,7 +405,7 @@ export const actions = {
     const c = ctxCohort();
     if (LIVE) return liveWrite(api<{ sent: number; failed: number }>("POST", "/admin/checkins/send", { cohortId: c }));
     load();
-    const students = state.db.users.filter((u) => u.role === "student" && u.cohortId === c).map((u) => u.id);
+    const students = state.db.users.filter((u) => u.cohortId === c).map((u) => u.id);
     updateDb((db) => ({ ...db, emails: [{ id: uid("e"), cohortId: c, subject: "Check-in (preview mode, not actually sent)", body: "(personalised per student)", recipients: students, sentAt: now(), sent: students.length, kind: "checkin" }, ...db.emails] }));
     return { sent: students.length, failed: 0 };
   },
@@ -416,6 +443,10 @@ export const actions = {
   async moveStudent(userId: string, cohortId: string) {
     if (LIVE) { await liveWrite(api("PATCH", `/admin/students/${userId}/cohort`, { cohortId })); return; }
     updateDb((db) => ({ ...db, users: db.users.map((u) => (u.id === userId ? { ...u, cohortId } : u)), progress: { ...db.progress, [userId]: {} } }));
+  },
+  async setAdminMembership(userId: string, cohortId: string) {
+    if (LIVE) { await liveWrite(api("PATCH", `/admin/admins/${userId}/cohort`, { cohortId })); return; }
+    await actions.moveStudent(userId, cohortId);
   },
   setRoleLocal(userId: string, role: Role) {
     updateDb((db) => ({ ...db, users: db.users.map((u) => (u.id === userId ? { ...u, role } : u)) }));

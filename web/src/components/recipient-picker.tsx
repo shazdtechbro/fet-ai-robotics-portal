@@ -1,5 +1,6 @@
 "use client";
 
+import { participants } from "@/lib/cohorts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import { Avatar } from "@/components/ui";
@@ -12,7 +13,7 @@ export function RecipientPicker({ db, value, onChange }: { db: Db; value: string
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const students = useMemo(() => db.users.filter((u) => u.role === "student").sort((a, b) => a.name.localeCompare(b.name)), [db.users]);
+  const students = useMemo(() => participants(db).sort((a, b) => a.name.localeCompare(b.name)), [db]);
 
   useEffect(() => {
     if (!open) return;

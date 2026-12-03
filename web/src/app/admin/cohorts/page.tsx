@@ -53,7 +53,7 @@ export default function CohortsPage() {
   const ideas = NAMES.filter((n) => !used.has(`cohort ${n.name}`.toLowerCase()));
   const shown = Array.from({ length: Math.min(6, ideas.length) }, (_, i) => ideas[(ideaOffset + i) % ideas.length]);
 
-  const students = (c: Cohort) => db.users.filter((u) => u.role === "student" && u.cohortId === c.id).length;
+  const students = (c: Cohort) => db.users.filter((u) => u.cohortId === c.id).length;
   const order = (c: Cohort) => ({ unscheduled: 0, active: 1, upcoming: 2, completed: 3, archived: 4 })[cohortStatus(c)];
   const list = [...db.cohorts].sort((a, b) => order(a) - order(b) || (b.startDate ?? "").localeCompare(a.startDate ?? ""));
 

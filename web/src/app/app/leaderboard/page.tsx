@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { Avatar, Empty, PageHeader, Segmented } from "@/components/ui";
-import { useDb, useMe } from "@/lib/store";
+import { useStudentDb, useMe } from "@/lib/store";
 import { leaderboard } from "@/lib/stats";
 import { ART } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
 export default function LeaderboardPage() {
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
   const triviaWeeks = [...new Set(db.trivia.map((t) => t.week))].sort((a, b) => b - a);
   const [mode, setMode] = useState<string>("overall");

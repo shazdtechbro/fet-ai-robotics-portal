@@ -4,15 +4,15 @@ import Link from "next/link";
 import { ArrowLeft, Check, Printer } from "lucide-react";
 import { Button, PageHeader, Progress } from "@/components/ui";
 import { Certificate, certificateId } from "@/components/certificate";
-import { useCohort, useDb, useMe } from "@/lib/store";
+import { useStudentCohort, useStudentDb, useMe } from "@/lib/store";
 import { overallProgress, weekCompletion } from "@/lib/stats";
 import { JOURNEY } from "@/lib/mock";
 import { cn } from "@/lib/utils";
 
 export default function CertificatePage() {
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
-  const cohort = useCohort();
+  const cohort = useStudentCohort();
   const o = overallProgress(db, me.id);
   const awarded = db.submissions.filter((s) => s.userId === me.id).map((s) => s.submittedAt).sort().at(-1) ?? new Date().toISOString();
 

@@ -1,7 +1,9 @@
 /* Runs the real migrations and the API's main SQL against an embedded Postgres (PGlite). */
+import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { BEST_ATTEMPTS_SQL, XP_SQL } from "../src/routes/student.js";
+import { COHORT_PARTICIPANTS_SQL } from "../src/jobs/participants.js";
 
 const files = (await readdir("migrations")).filter((f) => f.endsWith(".sql")).sort();
 const load = async (f: string) => (await readFile(`migrations/${f}`, "utf8")).replace(/create extension if not exists pgcrypto;/, ""); // gen_random_uuid() is core
@@ -69,3 +71,21 @@ const ck = (await db.query<{ name: string; days_in: number }>(
 await db.query("insert into emails (subject, body, recipients, sent, failed, cohort_id, kind, week, sent_on) values ('Hi', 'x', $1, 1, '[]', $2, 'checkin', 2, current_date)", [[a], C1]);
 const today = (await db.query("select 1 from emails where kind = 'checkin' and cohort_id = $1 and sent_on = current_date", [C1])).rows.length;
 console.log("check-in: days into Cohort 1 =", ck.find((r) => r.name === "Cohort 1")?.days_in, "| once-per-day guard:", today === 1 ? "OK" : "UNEXPECTED");
+
+// 6) An administrator is also a participant only in their enrolled cohort.
+const memberAdmin = await u("member-admin@x.ng", C1, "admin");
+const lastMigration = await load("005_admin_cohort_membership.sql");
+const noAssignment = (await db.query<{ role: string; cohort_id: string | null }>("select role, cohort_id from users where email = 'admin@x.ng'")).rows[0];
+await db.exec(lastMigration); // multiple cohorts/admins: do not guess
+assert.equal(noAssignment.cohort_id, null);
+assert.equal((await db.query<{ cohort_id: string | null }>("select cohort_id from users where email = 'admin@x.ng'")).rows[0].cohort_id, null);
+assert.deepEqual(new Set((await db.query<{ id: string }>(COHORT_PARTICIPANTS_SQL, [C1])).rows.map((r) => r.id)), new Set([a, b, memberAdmin]));
+assert.deepEqual((await db.query<{ id: string }>(COHORT_PARTICIPANTS_SQL, [c2])).rows.map((r) => r.id), [c]);
+assert.ok((await db.query<{ id: string }>(XP_SQL, [C1])).rows.some((r) => r.id === memberAdmin));
+const legacyAdmin = (await legacy.query<{ id: string }>("insert into users (email, name, password_hash, whatsapp, department, level, role) values ('initial-admin@x.ng','Initial Admin','x','+2348030000000','CS','200L','admin') returning id")).rows[0].id;
+await legacy.exec(lastMigration);
+const backfilled = (await legacy.query<{ role: string; cohort_id: string | null }>("select role, cohort_id from users where id = $1", [legacyAdmin])).rows[0];
+assert.equal(backfilled.role, "admin");
+assert.ok(backfilled.cohort_id);
+console.log("dual-role participants, cohort isolation and initial admin backfill: OK");
+await Promise.all([db.close(), legacy.close()]);

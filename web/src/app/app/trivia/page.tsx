@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Art, ButtonLink, Empty, PageHeader, SectionTitle } from "@/components/ui";
-import { useDb, useMe } from "@/lib/store";
+import { useStudentDb, useMe } from "@/lib/store";
 import { useNow } from "@/lib/use-now";
 import { ART } from "@/lib/assets";
 import { fmtDateTime } from "@/lib/utils";
 
 export default function TriviaList() {
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
   const now = useNow();
   const rounds = [...db.trivia].sort((a, b) => b.week - a.week).map((t) => ({

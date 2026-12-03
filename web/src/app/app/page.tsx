@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, Check, ChevronRight, Timer } from "lucide-react";
 import { Art, Avatar, ButtonLink, Progress, SectionTitle } from "@/components/ui";
-import { useCohort, useDb, useMe } from "@/lib/store";
+import { useStudentCohort, useStudentDb, useMe } from "@/lib/store";
 import { cohortStatus, currentWeek, startLabel } from "@/lib/cohorts";
 import { useNow } from "@/lib/use-now";
 import { leaderboard, level, overallProgress, userXp, weekCompletion } from "@/lib/stats";
@@ -16,10 +16,10 @@ function greeting() {
 }
 
 export default function StudentHome() {
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
   const now = useNow();
-  const cohort = useCohort();
+  const cohort = useStudentCohort();
   const upcoming = cohort ? ["upcoming", "unscheduled"].includes(cohortStatus(cohort, now)) : false;
   const wkNow = cohort ? currentWeek(cohort, now) : null;
   const xp = userXp(db, me.id);

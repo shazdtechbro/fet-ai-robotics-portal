@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, X } from "lucide-react";
 import { Art, Button, ButtonLink, Empty } from "@/components/ui";
-import { actions, useDb, useMe } from "@/lib/store";
+import { actions, useStudentDb, useMe } from "@/lib/store";
 import { leaderboard, triviaAttemptsUsed } from "@/lib/stats";
 import { useNow } from "@/lib/use-now";
 import { ART } from "@/lib/assets";
@@ -16,7 +16,7 @@ type Reviewed = { q: ServedQuestion; picked: number | null; res: AnswerResult };
 
 export default function TriviaRound() {
   const { week } = useParams<{ week: string }>();
-  const db = useDb();
+  const db = useStudentDb();
   const me = useMe()!;
   const now = useNow(30_000);
   const t = db.trivia.find((x) => x.week === Number(week));

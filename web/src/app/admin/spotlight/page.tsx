@@ -1,5 +1,6 @@
 "use client";
 
+import { participants } from "@/lib/cohorts";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Avatar, Button, Field, Input, PageHeader, SectionTitle, Select, Textarea } from "@/components/ui";
@@ -13,7 +14,7 @@ const TITLES = ["AI Lead of the Week", "Tech Nerd of the Week"];
 export default function SpotlightPage() {
   const db = useDb();
   const cohort = useCohort();
-  const students = db.users.filter((u) => u.role === "student").sort((a, b) => a.name.localeCompare(b.name));
+  const students = participants(db).sort((a, b) => a.name.localeCompare(b.name));
   const [week, setWeek] = useState(String(Math.max(1, ...db.weeks.filter((w) => w.published).map((w) => w.week))));
   const [title, setTitle] = useState(TITLES[0]);
   const [custom, setCustom] = useState("");
